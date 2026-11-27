@@ -1,0 +1,345 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// kind: PLACE | UNIT | INCOMING_TYPE | OUTGOING_TYPE | EXPENSE_CATEGORY | PAYMENT_MODE | PAYMENT_TERM | STATE
+model Option {
+  id        Int      @id @default(autoincrement())
+  kind      String
+  name      String
+  active    Boolean  @default(true)
+  sortOrder Int      @default(0)
+  createdAt DateTime @default(now())
+
+  incomingTypes    Incoming[]     @relation("IncomingType")
+  outgoingTypes    Outgoing[]     @relation("OutgoingType")
+  expenseCategory  Expense[]      @relation("ExpenseCategory")
+  expenseMode      Expense[]      @relation("ExpenseMode")
+  paymentMode      Payment[]      @relation("PaymentMode")
+  paymentTerm      Payment[]      @relation("PaymentTerm")
+  staffPaymentMode StaffPayment[] @relation("StaffPaymentMode")
+
+  @@unique([kind, name])
+}
+
+model Item {
+  id            Int      @id @default(autoincrement())
+  name          String   @unique
+  unit          String   @default("Pcs")
+  defaultRate   Decimal  @default(0) // fixed selling rate
+  purchaseRate  Decimal  @default(0) // fixed purchase rate
+  lowStockLevel Decimal  @default(0)
+  active        Boolean  @default(true)
+  createdAt     DateTime @default(now())
+
+  incomingLines    IncomingLine[]
+  outgoingLines    OutgoingLine[]
+  returnLines      ReturnLine[]
+  stockAdjustments StockAdjustment[]
+}
+
+// type: SUPPLIER | CLIENT
+model Party {
+  id             Int      @id @default(autoincrement())
+  type           String
+  name           String
+  phone          String?
+  city           String?
+  state          String?
+  address        String?
+  openingBalance Decimal  @default(0)
+  creditDays     Int      @default(30)
+  active         Boolean  @default(true)
+  createdAt      DateTime @default(now())
+
+  incoming Incoming[]
+  outgoing Outgoing[]
+  payments Payment[]
+  returns  ReturnDoc[]
+
+  @@index([type])
+}
+
+// wageType: MONTHLY | DAILY
+model Staff {
+  id         Int      @id @default(autoincrement())
+  name       String
+  phone      String?
+  role       String?
+  wageType   String   @default("MONTHLY")
+  wageAmount Decimal  @default(0)
+  joinDate   DateTime @default(now())
+  active     Boolean  @default(true)
+  createdAt  DateTime @default(now())
+
+  payments StaffPayment[]
+}
+
+model Incoming {
+  id          Int      @id @default(autoincrement())
+  date        DateTime
+  partyId     Int
+  typeId      Int?
+  amount      Decimal  @default(0)
+  freight     Decimal  @default(0)
+  truckNo     String?
+  driverName  String?
+  fromPlace   String?
+  toPlace     String?
+  billNo      String?
+  note        String?
+  createdById Int?
+  createdAt   DateTime @default(now())
+
+  party     Party          @relation(fields: [partyId], references: [id])
+  type      Option?        @relation("IncomingType", fields: [typeId], references: [id])
+  createdBy User?          @relation("IncomingCreatedBy", fields: [createdById], references: [id])
+  lines     IncomingLine[]
+
+  @@index([date])
+  @@index([partyId])
+}
+
+model IncomingLine {
+  id         Int     @id @default(autoincrement())
+  incomingId Int
+  itemId     Int
+  quantity   Decimal
+  rate       Decimal
+  amount     Decimal
+
+  incoming Incoming @relation(fields: [incomingId], references: [id], onDelete: Cascade)
+  item     Item     @relation(fields: [itemId], references: [id])
+
+  @@index([incomingId])
+  @@index([itemId])
+}
+
+// status PENDING | DELIVERED
+model Outgoing {
+  id          Int      @id @default(autoincrement())
+  date        DateTime
+  partyId     Int
+  typeId      Int?
+  amount      Decimal  @default(0)
+  challanNo   String?
+  truckNo     String?
+  driverName  String?
+  fromPlace   String?
+  toPlace     String?
+  status      String   @default("DELIVERED")
+  note        String?
+  createdById Int?
+  createdAt   DateTime @default(now())
+
+  party     Party          @relation(fields: [partyId], references: [id])
+  type      Option?        @relation("OutgoingType", fields: [typeId], references: [id])
+  createdBy User?          @relation("OutgoingCreatedBy", fields: [createdById], references: [id])
+  lines     OutgoingLine[]
+
+  @@index([date])
+  @@index([partyId])
+}
+
+model OutgoingLine {
+  id         Int     @id @default(autoincrement())
+  outgoingId Int
+  itemId     Int
+  quantity   Decimal
+  rate       Decimal
+  amount     Decimal
+
+  outgoing Outgoing @relation(fields: [outgoingId], references: [id], onDelete: Cascade)
+  item     Item     @relation(fields: [itemId], references: [id])
+
+  @@index([outgoingId])
+  @@index([itemId])
+}
+
+// direction IN | OUT ; chequeStatus "" | PENDING | CLEARED | BOUNCED
+model Payment {
+  id           Int       @id @default(autoincrement())
+  date         DateTime
+  direction    String
+  partyId      Int
+  amount       Decimal
+  modeId       Int?
+  termId       Int?
+  reference    String?
+  chequeNo     String?
+  chequeDate   DateTime?
+  bankName     String?
+  chequeStatus String    @default("")
+  note         String?
+  createdById  Int?
+  createdAt    DateTime  @default(now())
+
+  party     Party   @relation(fields: [partyId], references: [id])
+  mode      Option? @relation("PaymentMode", fields: [modeId], references: [id])
+  term      Option? @relation("PaymentTerm", fields: [termId], references: [id])
+  createdBy User?   @relation("PaymentCreatedBy", fields: [createdById], references: [id])
+
+  @@index([date])
+  @@index([chequeStatus])
+}
+
+model Expense {
+  id          Int      @id @default(autoincrement())
+  date        DateTime
+  categoryId  Int
+  amount      Decimal
+  modeId      Int?
+  paidTo      String?
+  note        String?
+  createdById Int?
+  createdAt   DateTime @default(now())
+
+  category  Option  @relation("ExpenseCategory", fields: [categoryId], references: [id])
+  mode      Option? @relation("ExpenseMode", fields: [modeId], references: [id])
+  createdBy User?   @relation("ExpenseCreatedBy", fields: [createdById], references: [id])
+
+  @@index([date])
+}
+
+// kind: SALARY | WAGE | ADVANCE | BONUS
+model StaffPayment {
+  id          Int      @id @default(autoincrement())
+  date        DateTime
+  staffId     Int
+  kind        String   @default("SALARY")
+  amount      Decimal
+  modeId      Int?
+  note        String?
+  createdById Int?
+  createdAt   DateTime @default(now())
+
+  staff     Staff   @relation(fields: [staffId], references: [id])
+  mode      Option? @relation("StaffPaymentMode", fields: [modeId], references: [id])
+  createdBy User?   @relation("StaffPaymentCreatedBy", fields: [createdById], references: [id])
+
+  @@index([date])
+}
+
+// role: OWNER | STAFF
+model User {
+  id           Int      @id @default(autoincrement())
+  username     String   @unique
+  name         String
+  passwordHash String
+  role         String   @default("STAFF")
+  active       Boolean  @default(true)
+  createdAt    DateTime @default(now())
+
+  sessions      Session[]
+  audits        AuditLog[]
+  incoming      Incoming[]        @relation("IncomingCreatedBy")
+  outgoing      Outgoing[]        @relation("OutgoingCreatedBy")
+  payments      Payment[]         @relation("PaymentCreatedBy")
+  expenses      Expense[]         @relation("ExpenseCreatedBy")
+  staffPayments StaffPayment[]    @relation("StaffPaymentCreatedBy")
+  returns       ReturnDoc[]       @relation("ReturnCreatedBy")
+  adjustments   StockAdjustment[] @relation("AdjustmentCreatedBy")
+}
+
+// id = SHA-256 of the random token in the cookie
+model Session {
+  id        String   @id
+  userId    Int
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+// action: CREATE | UPDATE | DELETE | ACTIVATE | DEACTIVATE | LOGIN | PASSWORD
+model AuditLog {
+  id       Int      @id @default(autoincrement())
+  at       DateTime @default(now())
+  userId   Int?
+  action   String
+  entity   String
+  entityId Int?
+  summary  String?
+  before   String?
+  after    String?
+
+  user User? @relation(fields: [userId], references: [id])
+
+  @@index([at])
+  @@index([entity, entityId])
+}
+
+// business details: businessName, address, phone, email, gstin, invoiceFooter, whatsappTemplate
+model Setting {
+  key   String @id
+  value String
+}
+
+// FROM_CLIENT | TO_SUPPLIER
+model ReturnDoc {
+  id          Int      @id @default(autoincrement())
+  date        DateTime
+  direction   String
+  partyId     Int
+  amount      Decimal  @default(0)
+  reference   String?
+  reason      String?
+  note        String?
+  createdById Int?
+  createdAt   DateTime @default(now())
+
+  party     Party        @relation(fields: [partyId], references: [id])
+  createdBy User?        @relation("ReturnCreatedBy", fields: [createdById], references: [id])
+  lines     ReturnLine[]
+
+  @@index([date])
+  @@index([partyId])
+}
+
+model ReturnLine {
+  id       Int     @id @default(autoincrement())
+  returnId Int
+  itemId   Int
+  quantity Decimal
+  rate     Decimal
+  amount   Decimal
+
+  returnDoc ReturnDoc @relation(fields: [returnId], references: [id], onDelete: Cascade)
+  item      Item      @relation(fields: [itemId], references: [id])
+
+  @@index([returnId])
+  @@index([itemId])
+}
+
+// quantity signed. reason DAMAGE | SHORTAGE | EXCESS | CORRECTION
+model StockAdjustment {
+  id          Int      @id @default(autoincrement())
+  date        DateTime
+  itemId      Int
+  quantity    Decimal
+  reason      String
+  note        String?
+  createdById Int?
+  createdAt   DateTime @default(now())
+
+  item      Item  @relation(fields: [itemId], references: [id])
+  createdBy User? @relation("AdjustmentCreatedBy", fields: [createdById], references: [id])
+
+  @@index([date])
+  @@index([itemId])
+}
+
+// Login throttling that works across servers. key = "u:<username>" or "ip:<address>"
+model LoginAttempt {
+  key         String    @id
+  count       Int       @default(0)
+  lockedUntil DateTime?
+  updatedAt   DateTime  @updatedAt
+}

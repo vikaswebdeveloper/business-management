@@ -1,0 +1,115 @@
+export const STAFF_HOME = "/outgoing";
+/** In production the cookie gets the __Host- prefix: browsers then refuse it unless it is Secure, path / and has no Domain. */
+export const SESSION_COOKIE =
+  process.env.NODE_ENV === "production" && process.env.INSECURE_COOKIES !== "1" ? "__Host-bms_session" : "bms_session";
+
+export const OPTION_KINDS = [
+  { kind: "PLACE", title: "Places (from / to)", singular: "place" },
+  { kind: "INCOMING_TYPE", title: "Incoming types", singular: "incoming type" },
+  { kind: "OUTGOING_TYPE", title: "Outgoing types", singular: "outgoing type" },
+  { kind: "EXPENSE_CATEGORY", title: "Expense categories", singular: "expense category" },
+  { kind: "PAYMENT_MODE", title: "Payment modes", singular: "payment mode" },
+  { kind: "PAYMENT_TERM", title: "Payment terms", singular: "payment term" },
+  { kind: "UNIT", title: "Units", singular: "unit" },
+  { kind: "STATE", title: "States", singular: "state" },
+] as const;
+
+export type OptionKind = (typeof OPTION_KINDS)[number]["kind"];
+
+export const OPTION_KIND_VALUES = OPTION_KINDS.map((k) => k.kind) as string[];
+
+export const STAFF_KINDS = [
+  { value: "SALARY", label: "Salary" },
+  { value: "WAGE", label: "Wage" },
+  { value: "ADVANCE", label: "Advance" },
+  { value: "BONUS", label: "Bonus" },
+];
+
+export const WAGE_TYPES = [
+  { value: "MONTHLY", label: "Monthly" },
+  { value: "DAILY", label: "Daily" },
+];
+
+export const ADJUST_REASONS = [
+  { value: "DAMAGE", label: "Damaged (remove from stock)" },
+  { value: "SHORTAGE", label: "Shortage (remove from stock)" },
+  { value: "EXCESS", label: "Excess found (add to stock)" },
+  { value: "CORRECTION", label: "Count correction" },
+];
+
+export const ADJUST_REASON_LABEL: Record<string, string> = {
+  DAMAGE: "Damaged",
+  SHORTAGE: "Shortage",
+  EXCESS: "Excess found",
+  CORRECTION: "Count correction",
+};
+
+export const CHEQUE_LABEL: Record<string, string> = {
+  PENDING: "Not cleared",
+  CLEARED: "Cleared",
+  BOUNCED: "Bounced",
+};
+
+export const RETURN_REASON_SUGGESTIONS = ["Damaged in transit", "Wrong colour", "Excess quantity", "Quality issue"];
+
+export const BUSINESS_KEYS = [
+  "businessName",
+  "address",
+  "phone",
+  "email",
+  "gstin",
+  "invoiceFooter",
+  "whatsappTemplate",
+] as const;
+
+export const ENTITY_LABEL: Record<string, string> = {
+  incoming: "Purchase entry",
+  outgoing: "Delivery",
+  payment: "Payment",
+  expense: "Expense",
+  staffPayment: "Staff payment",
+  party: "Party",
+  item: "Item",
+  staff: "Staff member",
+  returnDoc: "Return",
+  stockAdjustment: "Stock adjustment",
+  option: "List value",
+  user: "User",
+  setting: "Business details",
+  session: "Login",
+};
+
+export type NavItem = { href: string; label: string; icon: string; owner?: boolean };
+export type NavGroup = { title: string; items: NavItem[] };
+
+export const NAV_GROUPS: NavGroup[] = [
+  { title: "Overview", items: [{ href: "/", label: "Dashboard", icon: "LayoutDashboard", owner: true }] },
+  {
+    title: "Operations",
+    items: [
+      { href: "/incoming", label: "Product Incoming", icon: "ArrowDownToLine" },
+      { href: "/outgoing", label: "Product Outgoing", icon: "ArrowUpFromLine" },
+      { href: "/stock", label: "Stock", icon: "Boxes" },
+      { href: "/payments", label: "Payments", icon: "Wallet" },
+      { href: "/expenses", label: "Expenses", icon: "Receipt" },
+      { href: "/returns", label: "Returns & adjustments", icon: "Undo2" },
+    ],
+  },
+  {
+    title: "Accounts",
+    items: [
+      { href: "/summary", label: "Daily summary", icon: "CalendarDays", owner: true },
+      { href: "/ledger", label: "Ledger (Khata)", icon: "BookOpen", owner: true },
+      { href: "/ageing", label: "Dues ageing", icon: "Hourglass", owner: true },
+      { href: "/staff", label: "Staff", icon: "Users", owner: true },
+      { href: "/profit-loss", label: "Profit & Loss", icon: "TrendingUp", owner: true },
+    ],
+  },
+  {
+    title: "Admin",
+    items: [
+      { href: "/activity", label: "Activity log", icon: "History", owner: true },
+      { href: "/settings", label: "Settings", icon: "Settings", owner: true },
+    ],
+  },
+];

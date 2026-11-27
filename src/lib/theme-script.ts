@@ -1,0 +1,2 @@
+// Runs before paint: applies the saved theme and sidebar state, so there is no flash.
+export const THEME_SCRIPT = `(function(){try{var t=localStorage.getItem("theme");if(t!=="light"&&t!=="dark"){t=window.matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light"}document.documentElement.classList.toggle("dark",t==="dark");if(localStorage.getItem("sidebar")==="collapsed"){document.documentElement.dataset.sidebar="collapsed"}}catch(e){}})();`;

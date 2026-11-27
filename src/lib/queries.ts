@@ -1,0 +1,558 @@
+import "server-only";
+import { db } from "@/lib/db";
+import { notBounced } from "@/lib/filters";
+import {
+  addDays,
+  daysBetween,
+  monthLabel,
+  monthsBetween,
+  startOfMonth,
+  todayDate,
+  type DateRange,
+} from "@/lib/dates";
+import { ageBills, foldToOther, type AgeBuckets } from "@/lib/report-math";
+import { DEFAULT_WHATSAPP_TEMPLATE } from "@/lib/whatsapp";
+import { BUSINESS_KEYS } from "@/lib/constants";
+
+export function num(v: unknown): number {
+  if (v === null || v === undefined) return 0;
+  const x = Number(v);
+  return Number.isFinite(x) ? x : 0;
+}
+
+const dr = (r: DateRange) => ({ gte: r.from, lte: r.to });
+
+// ------------------------------------------------------------------ settings
+
+export type Business = Record<(typeof BUSINESS_KEYS)[number], string>;
+
+export async function getBusiness(): Promise<Business> {
+  const rows = await db.setting.findMany();
+  const m = new Map(rows.map((r) => [r.key, r.value]));
+  return {
+    businessName: m.get("businessName") || "Business Manager",
+    address: m.get("address") ?? "",
+    phone: m.get("phone") ?? "",
+    email: m.get("email") ?? "",
+    gstin: m.get("gstin") ?? "",
+    invoiceFooter: m.get("invoiceFooter") ?? "",
+    whatsappTemplate: m.get("whatsappTemplate") || DEFAULT_WHATSAPP_TEMPLATE,
+  };
+}
+
+// ------------------------------------------------------------------ lookups
+
+export type Opt = { id: number; name: string; active: boolean };
+
+export async function getOptions(kind: string, opts?: { includeInactive?: boolean; keepIds?: (number | null | undefined)[] }): Promise<Opt[]> {
+  const keep = (opts?.keepIds ?? []).filter((x): x is number => typeof x === "number");
+  const rows = await db.option.findMany({
+    where: opts?.includeInactive ? { kind } : { kind, OR: [{ active: true }, ...(keep.length ? [{ id: { in: keep } }] : [])] },
+    orderBy: [{ sortOrder: "asc" }, { id: "asc" }],
+  });
+  return rows.map((r) => ({ id: r.id, name: r.name, active: r.active }));
+}
+
+export type ItemOpt = { id: number; name: string; unit: string; defaultRate: number; purchaseRate: number; active: boolean };
+
+/** line-item options priced for purchases (supplier returns and incoming) or sales */
+export function priced(items: ItemOpt[], kind: "sell" | "buy") {
+  return items.map((i) => ({ ...i, defaultRate: kind === "buy" ? i.purchaseRate : i.defaultRate }));
+}
+
+export async function getItems(opts?: { includeInactive?: boolean; keepIds?: number[] }): Promise<ItemOpt[]> {
+  const keep = opts?.keepIds ?? [];
+  const rows = await db.item.findMany({
+    where: opts?.includeInactive ? {} : { OR: [{ active: true }, ...(keep.length ? [{ id: { in: keep } }] : [])] },
+    orderBy: { name: "asc" },
+  });
+  return rows.map((r) => ({ id: r.id, name: r.name, unit: r.unit, defaultRate: num(r.defaultRate), purchaseRate: num(r.purchaseRate), active: r.active }));
+}
+
+export type PartyOpt = { id: number; name: string; city: string | null; state: string | null; type: string; active: boolean };
+
+export async function getParties(type?: "CLIENT" | "SUPPLIER", opts?: { includeInactive?: boolean; keepIds?: number[] }): Promise<PartyOpt[]> {
+  const keep = opts?.keepIds ?? [];
+  const rows = await db.party.findMany({
+    where: {
+      ...(type ? { type } : {}),
+      ...(opts?.includeInactive ? {} : { OR: [{ active: true }, ...(keep.length ? [{ id: { in: keep } }] : [])] }),
+    },
+    orderBy: { name: "asc" },
+  });
+  return rows.map((r) => ({ id: r.id, name: r.name, city: r.city, state: r.state, type: r.type, active: r.active }));
+}
+
+// ------------------------------------------------------------------ summary
+
+export type Summary = {
+  sales: number;
+  purchases: number;
+  expenses: number;
+  staff: number;
+  grossProfit: number;
+  netProfit: number;
+  cashIn: number;
+  cashOut: number;
+  salesReturns: number;
+  purchaseReturns: number;
+};
+
+export async function getSummary(r: DateRange): Promise<Summary> {
+  const where = { date: dr(r) };
+  const [out, inc, cr, sr, exp, staff, payIn, payOut] = await Promise.all([
+    db.outgoing.aggregate({ where, _sum: { amount: true } }),
+    db.incoming.aggregate({ where, _sum: { amount: true, freight: true } }),
+    db.returnDoc.aggregate({ where: { ...where, direction: "FROM_CLIENT" }, _sum: { amount: true } }),
+    db.returnDoc.aggregate({ where: { ...where, direction: "TO_SUPPLIER" }, _sum: { amount: true } }),
+    db.expense.aggregate({ where, _sum: { amount: true } }),
+    db.staffPayment.aggregate({ where, _sum: { amount: true } }),
+    db.payment.aggregate({ where: { ...where, direction: "IN", ...notBounced }, _sum: { amount: true } }),
+    db.payment.aggregate({ where: { ...where, direction: "OUT", ...notBounced }, _sum: { amount: true } }),
+  ]);
+  const salesReturns = num(cr._sum.amount);
+  const purchaseReturns = num(sr._sum.amount);
+  const sales = num(out._sum.amount) - salesReturns;
+  const purchases = num(inc._sum.amount) + num(inc._sum.freight) - purchaseReturns;
+  const expenses = num(exp._sum.amount);
+  const staffTotal = num(staff._sum.amount);
+  return {
+    sales,
+    purchases,
+    expenses,
+    staff: staffTotal,
+    grossProfit: sales - purchases,
+    netProfit: sales - purchases - expenses - staffTotal,
+    cashIn: num(payIn._sum.amount),
+    cashOut: num(payOut._sum.amount) + expenses + staffTotal,
+    salesReturns,
+    purchaseReturns,
+  };
+}
+
+export type MonthRow = { month: string; sales: number; purchases: number; expenses: number; profit: number };
+
+export async function getMonthly(r: DateRange): Promise<MonthRow[]> {
+  const where = { date: dr(r) };
+  const [out, inc, ret, exp, staff] = await Promise.all([
+    db.outgoing.findMany({ where, select: { date: true, amount: true } }),
+    db.incoming.findMany({ where, select: { date: true, amount: true, freight: true } }),
+    db.returnDoc.findMany({ where, select: { date: true, amount: true, direction: true } }),
+    db.expense.findMany({ where, select: { date: true, amount: true } }),
+    db.staffPayment.findMany({ where, select: { date: true, amount: true } }),
+  ]);
+  const months = monthsBetween(r.from, r.to);
+  const idx = new Map(months.map((m, i) => [m.getTime(), i]));
+  const rows = months.map((m) => ({ month: monthLabel(m), sales: 0, purchases: 0, expenses: 0, profit: 0 }));
+  const at = (d: Date) => idx.get(startOfMonth(d).getTime());
+  for (const o of out) {
+    const i = at(o.date);
+    if (i !== undefined) rows[i].sales += num(o.amount);
+  }
+  for (const o of inc) {
+    const i = at(o.date);
+    if (i !== undefined) rows[i].purchases += num(o.amount) + num(o.freight);
+  }
+  for (const o of ret) {
+    const i = at(o.date);
+    if (i === undefined) continue;
+    if (o.direction === "FROM_CLIENT") rows[i].sales -= num(o.amount);
+    else rows[i].purchases -= num(o.amount);
+  }
+  for (const o of exp) {
+    const i = at(o.date);
+    if (i !== undefined) rows[i].expenses += num(o.amount);
+  }
+  for (const o of staff) {
+    const i = at(o.date);
+    if (i !== undefined) rows[i].expenses += num(o.amount);
+  }
+  for (const row of rows) row.profit = row.sales - row.purchases - row.expenses;
+  return rows;
+}
+
+export type Slice = { name: string; value: number; color?: string };
+
+/** fixed colors by position in the settings order, so a category keeps its color across filters */
+export function categoryColorMap(orderedNames: string[]): Record<string, string> {
+  const map: Record<string, string> = {};
+  orderedNames.forEach((n, i) => {
+    map[n] = `var(--series-${(i % 6) + 1})`;
+  });
+  map["Other"] = "var(--muted-foreground)";
+  return map;
+}
+
+export async function getCategoryOrder(): Promise<string[]> {
+  const cats = await getOptions("EXPENSE_CATEGORY", { includeInactive: true });
+  return [...cats.map((c) => c.name), "Staff"];
+}
+
+export async function getExpenseByCategory(r: DateRange, includeStaff: boolean): Promise<Slice[]> {
+  const [groups, cats, staff, order] = await Promise.all([
+    db.expense.groupBy({ by: ["categoryId"], where: { date: dr(r) }, _sum: { amount: true } }),
+    db.option.findMany({ where: { kind: "EXPENSE_CATEGORY" } }),
+    includeStaff ? db.staffPayment.aggregate({ where: { date: dr(r) }, _sum: { amount: true } }) : Promise.resolve(null),
+    getCategoryOrder(),
+  ]);
+  const names = new Map(cats.map((c) => [c.id, c.name]));
+  const raw: Slice[] = groups
+    .map((g) => ({ name: names.get(g.categoryId) ?? "Other", value: num(g._sum.amount) }))
+    .filter((g) => g.value > 0);
+  if (staff && num(staff._sum.amount) > 0) raw.push({ name: "Staff", value: num(staff._sum.amount) });
+  const folded = foldToOther(raw, 6);
+  const rank = (n: string) => (n === "Other" ? 999 : order.indexOf(n) === -1 ? 998 : order.indexOf(n));
+  folded.sort((a, b) => rank(a.name) - rank(b.name));
+  const colors = categoryColorMap(order);
+  return folded.map((f) => ({ ...f, color: colors[f.name] ?? "var(--muted-foreground)" }));
+}
+
+// ------------------------------------------------------------------ stock
+
+export type StockRow = {
+  id: number;
+  name: string;
+  unit: string;
+  totalIn: number;
+  totalOut: number;
+  adjust: number;
+  balance: number;
+  avgRate: number;
+  value: number;
+  lowStockLevel: number;
+  isLow: boolean;
+  active: boolean;
+};
+
+export async function getStock(): Promise<StockRow[]> {
+  const [items, inc, out, retIn, retOut, adj] = await Promise.all([
+    db.item.findMany({ orderBy: { name: "asc" } }),
+    db.incomingLine.groupBy({ by: ["itemId"], _sum: { quantity: true, amount: true } }),
+    db.outgoingLine.groupBy({ by: ["itemId"], _sum: { quantity: true } }),
+    db.returnLine.groupBy({ by: ["itemId"], where: { returnDoc: { direction: "FROM_CLIENT" } }, _sum: { quantity: true } }),
+    db.returnLine.groupBy({ by: ["itemId"], where: { returnDoc: { direction: "TO_SUPPLIER" } }, _sum: { quantity: true } }),
+    db.stockAdjustment.groupBy({ by: ["itemId"], _sum: { quantity: true } }),
+  ]);
+  const mi = new Map(inc.map((x) => [x.itemId, x._sum]));
+  const mo = new Map(out.map((x) => [x.itemId, num(x._sum.quantity)]));
+  const mri = new Map(retIn.map((x) => [x.itemId, num(x._sum.quantity)]));
+  const mro = new Map(retOut.map((x) => [x.itemId, num(x._sum.quantity)]));
+  const ma = new Map(adj.map((x) => [x.itemId, num(x._sum.quantity)]));
+  return items.map((it) => {
+    const i = mi.get(it.id);
+    const totalIn = num(i?.quantity);
+    const totalOut = mo.get(it.id) ?? 0;
+    const adjust = (mri.get(it.id) ?? 0) - (mro.get(it.id) ?? 0) + (ma.get(it.id) ?? 0);
+    const balance = totalIn - totalOut + adjust;
+    const avgRate = totalIn > 0 ? num(i?.amount) / totalIn : num(it.defaultRate);
+    const low = num(it.lowStockLevel);
+    return {
+      id: it.id,
+      name: it.name,
+      unit: it.unit,
+      totalIn,
+      totalOut,
+      adjust,
+      balance,
+      avgRate,
+      value: Math.max(balance, 0) * avgRate,
+      lowStockLevel: low,
+      isLow: low > 0 && balance <= low,
+      active: it.active,
+    };
+  });
+}
+
+// ------------------------------------------------------------------ party balances
+
+export type PartyBalance = {
+  id: number;
+  name: string;
+  phone: string | null;
+  city: string | null;
+  state: string | null;
+  creditDays: number;
+  active: boolean;
+  opening: number;
+  billed: number;
+  paid: number;
+  returns: number;
+  balance: number;
+};
+
+export async function getPartyBalances(type: "CLIENT" | "SUPPLIER"): Promise<PartyBalance[]> {
+  const isClient = type === "CLIENT";
+  const [parties, billed, freight, paid, rets] = await Promise.all([
+    db.party.findMany({ where: { type }, orderBy: { name: "asc" } }),
+    isClient
+      ? db.outgoing.groupBy({ by: ["partyId"], _sum: { amount: true } })
+      : db.incoming.groupBy({ by: ["partyId"], _sum: { amount: true } }),
+    isClient ? Promise.resolve([]) : db.incoming.groupBy({ by: ["partyId"], _sum: { freight: true } }),
+    db.payment.groupBy({
+      by: ["partyId"],
+      where: { direction: isClient ? "IN" : "OUT", ...notBounced },
+      _sum: { amount: true },
+    }),
+    db.returnDoc.groupBy({
+      by: ["partyId"],
+      where: { direction: isClient ? "FROM_CLIENT" : "TO_SUPPLIER" },
+      _sum: { amount: true },
+    }),
+  ]);
+  const mb = new Map(billed.map((b) => [b.partyId, num((b._sum as { amount?: unknown }).amount)]));
+  const mf = new Map((freight as { partyId: number; _sum: { freight?: unknown } }[]).map((b) => [b.partyId, num(b._sum.freight)]));
+  const mp = new Map(paid.map((b) => [b.partyId, num(b._sum.amount)]));
+  const mr = new Map(rets.map((b) => [b.partyId, num(b._sum.amount)]));
+  return parties.map((p) => {
+    const opening = num(p.openingBalance);
+    const b = (mb.get(p.id) ?? 0) + (mf.get(p.id) ?? 0);
+    const pd = mp.get(p.id) ?? 0;
+    const rt = mr.get(p.id) ?? 0;
+    return {
+      id: p.id,
+      name: p.name,
+      phone: p.phone,
+      city: p.city,
+      state: p.state,
+      creditDays: p.creditDays,
+      active: p.active,
+      opening,
+      billed: b,
+      paid: pd,
+      returns: rt,
+      balance: opening + b - pd - rt,
+    };
+  });
+}
+
+export type StatementEntry = {
+  key: string;
+  date: Date;
+  kind: "OPENING" | "BILL" | "PAYMENT" | "RETURN" | "BOUNCED";
+  ref: string;
+  details: string;
+  debit: number;
+  credit: number;
+  balance: number;
+  pending?: boolean;
+};
+
+function q2(n: number | string): string {
+  return String(Math.round(num(n) * 100) / 100);
+}
+
+export async function getStatement(partyId: number) {
+  const party = await db.party.findUnique({ where: { id: partyId } });
+  if (!party) return null;
+  const isClient = party.type === "CLIENT";
+  const [docs, payments, returns] = await Promise.all([
+    isClient
+      ? db.outgoing.findMany({ where: { partyId }, include: { lines: { include: { item: true } } } })
+      : db.incoming.findMany({ where: { partyId }, include: { lines: { include: { item: true } } } }),
+    db.payment.findMany({ where: { partyId }, include: { mode: true, term: true } }),
+    db.returnDoc.findMany({ where: { partyId }, include: { lines: { include: { item: true } } } }),
+  ]);
+  type Raw = Omit<StatementEntry, "balance"> & { sort: number; id: number };
+  const raw: Raw[] = [];
+  for (const d of docs as unknown as {
+    id: number;
+    date: Date;
+    createdAt: Date;
+    amount: unknown;
+    freight?: unknown;
+    challanNo?: string | null;
+    billNo?: string | null;
+    lines: { item: { name: string; unit: string }; quantity: unknown; rate: unknown }[];
+  }[]) {
+    const detail = d.lines.map((l) => `${l.item.name} ${q2(num(l.quantity))} ${l.item.unit} @ ${q2(num(l.rate))}`).join(", ");
+    const fr = num(d.freight);
+    raw.push({
+      key: `b${d.id}`,
+      id: d.id,
+      date: d.date,
+      sort: d.createdAt.getTime(),
+      kind: "BILL",
+      ref: (isClient ? d.challanNo : d.billNo) ?? "",
+      details: detail + (fr > 0 ? ` + freight ${q2(fr)}` : ""),
+      debit: num(d.amount) + fr,
+      credit: 0,
+    });
+  }
+  for (const p of payments) {
+    const bounced = p.chequeStatus === "BOUNCED";
+    let detail = p.mode?.name ?? "";
+    const termName = p.term?.name;
+    if (termName) detail += `${detail ? " · " : ""}${termName}`;
+    if (p.chequeNo) detail += `${detail ? " · " : ""}cheque ${p.chequeNo}${p.bankName ? ` (${p.bankName})` : ""}`;
+    else if (p.reference) detail += `${detail ? " · " : ""}${p.reference}`;
+    if (bounced) detail += ` - cheque bounced, ${q2(num(p.amount))} not counted`;
+    else if (p.chequeStatus === "PENDING") detail += " - cheque not cleared yet";
+    raw.push({
+      key: `p${p.id}`,
+      id: p.id,
+      date: p.date,
+      sort: p.createdAt.getTime(),
+      kind: bounced ? "BOUNCED" : "PAYMENT",
+      ref: p.chequeNo ?? p.reference ?? "",
+      details: detail,
+      debit: 0,
+      credit: bounced ? 0 : num(p.amount),
+      pending: p.chequeStatus === "PENDING",
+    });
+  }
+  for (const r of returns) {
+    const detail = r.lines.map((l) => `${l.item.name} ${q2(num(l.quantity))} ${l.item.unit} @ ${q2(num(l.rate))}`).join(", ");
+    raw.push({
+      key: `r${r.id}`,
+      id: r.id,
+      date: r.date,
+      sort: r.createdAt.getTime(),
+      kind: "RETURN",
+      ref: r.reference ?? "",
+      details: `Goods returned: ${detail}${r.reason ? ` (${r.reason})` : ""}`,
+      debit: 0,
+      credit: num(r.amount),
+    });
+  }
+  raw.sort((a, b) => a.date.getTime() - b.date.getTime() || a.sort - b.sort || a.id - b.id);
+  const opening = num(party.openingBalance);
+  let bal = opening;
+  const entries: StatementEntry[] = raw.map((e) => {
+    bal += e.debit - e.credit;
+    const { sort: _s, id: _i, ...rest } = e;
+    void _s;
+    void _i;
+    return { ...rest, balance: bal };
+  });
+  const billed = entries.reduce((s, e) => s + e.debit, 0);
+  const credited = entries.filter((e) => e.kind === "PAYMENT").reduce((s, e) => s + e.credit, 0);
+  const returned = entries.filter((e) => e.kind === "RETURN").reduce((s, e) => s + e.credit, 0);
+  return {
+    party,
+    isClient,
+    opening,
+    billed,
+    paid: credited,
+    returns: returned,
+    balance: bal,
+    entries,
+  };
+}
+
+// ------------------------------------------------------------------ payments breakdown
+
+export async function getPaymentBreakdown(r: DateRange, by: "mode" | "term", direction: "IN" | "OUT" = "IN"): Promise<Slice[]> {
+  const kind = by === "mode" ? "PAYMENT_MODE" : "PAYMENT_TERM";
+  const [groups, opts] = await Promise.all([
+    db.payment.groupBy({
+      by: [by === "mode" ? "modeId" : "termId"],
+      where: { date: dr(r), direction, ...notBounced },
+      _sum: { amount: true },
+    }),
+    getOptions(kind, { includeInactive: true }),
+  ]);
+  const names = new Map(opts.map((o) => [o.id, o.name]));
+  const raw: Slice[] = (groups as unknown as { modeId?: number | null; termId?: number | null; _sum: { amount: unknown } }[])
+    .map((g) => ({ name: names.get((by === "mode" ? g.modeId : g.termId) ?? -1) ?? "Other", value: num(g._sum.amount) }))
+    .filter((g) => g.value > 0);
+  const folded = foldToOther(raw, 6);
+  const order = opts.map((o) => o.name);
+  folded.sort((a, b) => (a.name === "Other" ? 999 : order.indexOf(a.name)) - (b.name === "Other" ? 999 : order.indexOf(b.name)));
+  const colors = categoryColorMap(order);
+  return folded.map((f) => ({ ...f, color: colors[f.name] }));
+}
+
+// ------------------------------------------------------------------ ageing
+
+export type AgeingRow = AgeBuckets & {
+  id: number;
+  name: string;
+  phone: string | null;
+  creditDays: number;
+};
+
+export type Ageing = {
+  rows: AgeingRow[];
+  totals: { notDue: number; d1_30: number; d31_60: number; d61_90: number; d90plus: number; total: number };
+  asOf: Date;
+};
+
+export async function getAgeing(type: "CLIENT" | "SUPPLIER", asOf: Date = todayDate()): Promise<Ageing> {
+  const isClient = type === "CLIENT";
+  const [parties, docs, paid, rets] = await Promise.all([
+    db.party.findMany({ where: { type } }),
+    isClient
+      ? db.outgoing.findMany({ select: { partyId: true, date: true, amount: true } })
+      : db.incoming.findMany({ select: { partyId: true, date: true, amount: true, freight: true } }),
+    db.payment.groupBy({ by: ["partyId"], where: { direction: isClient ? "IN" : "OUT", ...notBounced }, _sum: { amount: true } }),
+    db.returnDoc.groupBy({ by: ["partyId"], where: { direction: isClient ? "FROM_CLIENT" : "TO_SUPPLIER" }, _sum: { amount: true } }),
+  ]);
+  const billsBy = new Map<number, { date: Date; amount: number }[]>();
+  for (const d of docs as { partyId: number; date: Date; amount: unknown; freight?: unknown }[]) {
+    const arr = billsBy.get(d.partyId) ?? [];
+    arr.push({ date: d.date, amount: num(d.amount) + num(d.freight) });
+    billsBy.set(d.partyId, arr);
+  }
+  const mp = new Map(paid.map((x) => [x.partyId, num(x._sum.amount)]));
+  const mr = new Map(rets.map((x) => [x.partyId, num(x._sum.amount)]));
+  const rows: AgeingRow[] = [];
+  for (const p of parties) {
+    const bills = [...(billsBy.get(p.id) ?? [])];
+    const opening = num(p.openingBalance);
+    if (opening !== 0) {
+      const d = p.createdAt;
+      bills.push({ date: new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate())), amount: opening });
+    }
+    const credits = (mp.get(p.id) ?? 0) + (mr.get(p.id) ?? 0);
+    const b = ageBills(bills, credits, p.creditDays, asOf);
+    if (b.total > 0.5) rows.push({ ...b, id: p.id, name: p.name, phone: p.phone, creditDays: p.creditDays });
+  }
+  rows.sort((a, b) => b.oldestOverdueDays - a.oldestOverdueDays || b.total - a.total);
+  const totals = rows.reduce(
+    (t, r) => ({
+      notDue: t.notDue + r.notDue,
+      d1_30: t.d1_30 + r.d1_30,
+      d31_60: t.d31_60 + r.d31_60,
+      d61_90: t.d61_90 + r.d61_90,
+      d90plus: t.d90plus + r.d90plus,
+      total: t.total + r.total,
+    }),
+    { notDue: 0, d1_30: 0, d31_60: 0, d61_90: 0, d90plus: 0, total: 0 },
+  );
+  return { rows, totals, asOf };
+}
+
+// ------------------------------------------------------------------ dashboard helpers
+
+export async function getTodayStats(today: Date) {
+  const r = { from: today, to: today };
+  const [summary, deliveries, purchases] = await Promise.all([
+    getSummary(r),
+    db.outgoing.count({ where: { date: today } }),
+    db.incoming.count({ where: { date: today } }),
+  ]);
+  return { summary, deliveries, purchases };
+}
+
+export async function getAttention(asOf: Date, stockRows?: StockRow[]) {
+  const [cheques, ageing, stock] = await Promise.all([
+    db.payment.aggregate({ where: { chequeStatus: "PENDING" }, _count: true, _sum: { amount: true } }),
+    getAgeing("CLIENT", asOf),
+    stockRows ?? getStock(),
+  ]);
+  const overdue30 = ageing.rows.filter((r) => r.d31_60 + r.d61_90 + r.d90plus > 0.5);
+  return {
+    chequeCount: cheques._count,
+    chequeAmount: num(cheques._sum.amount),
+    overdueAmount: overdue30.reduce((s, r) => s + r.d31_60 + r.d61_90 + r.d90plus, 0),
+    overdueClients: overdue30.length,
+    lowItems: stock.filter((s) => s.isLow && s.active),
+  };
+}
+
+export async function getPendingCheques() {
+  const a = await db.payment.aggregate({ where: { chequeStatus: "PENDING" }, _count: true, _sum: { amount: true } });
+  return { count: a._count, amount: num(a._sum.amount) };
+}
+
+export { addDays, daysBetween };

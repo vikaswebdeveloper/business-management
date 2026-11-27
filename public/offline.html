@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Offline · Business Manager</title>
+<style>
+  :root { color-scheme: light dark; --bg: #f6f5fb; --card: #ffffff; --fg: #1c1b3a; --muted: #6b6a85; --border: #e4e2f2; }
+  @media (prefers-color-scheme: dark) { :root { --bg: #13142a; --card: #1b1c38; --fg: #f0eff8; --muted: #a8a7c4; --border: #2c2d4d; } }
+  * { box-sizing: border-box; }
+  body { margin: 0; min-height: 100vh; display: grid; place-items: center; padding: 16px; background: var(--bg); color: var(--fg); font-family: system-ui, -apple-system, "Segoe UI", sans-serif; }
+  .card { max-width: 380px; width: 100%; text-align: center; padding: 28px 24px; border-radius: 20px; border: 1px solid var(--border); background: var(--card); }
+  img { width: 64px; height: 64px; border-radius: 16px; }
+  h1 { font-size: 20px; margin: 16px 0 6px; }
+  p { color: var(--muted); font-size: 14px; line-height: 1.5; margin: 0 0 20px; }
+  button { border: 0; cursor: pointer; padding: 10px 18px; border-radius: 10px; color: #fff; font-size: 14px; font-weight: 600; background: linear-gradient(135deg, #4f46e5, #7c3aed); }
+</style>
+</head>
+<body>
+  <div class="card">
+    <img src="/icons/icon-192.png" alt="">
+    <h1>You're offline</h1>
+    <p>Business Manager needs an internet connection to show your latest data. Check your connection and try again. Nothing you entered has been lost.</p>
+    <button onclick="location.reload()">Try again</button>
+  </div>
+</body>
+</html>
