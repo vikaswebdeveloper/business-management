@@ -1,9 +1,12 @@
 import { SESSION_COOKIE } from "@/lib/constants";
 import { NextResponse, type NextRequest } from "next/server";
 
+// Pages anyone may open. Everything else needs a login.
+const PUBLIC_PATHS = new Set(["/", "/login", "/about", "/features", "/contact", "/privacy", "/legal"]);
+
 export function proxy(req: NextRequest) {
   const { pathname, search } = req.nextUrl;
-  if (pathname === "/login") return NextResponse.next();
+  if (PUBLIC_PATHS.has(pathname)) return NextResponse.next();
   if (req.cookies.get(SESSION_COOKIE)) return NextResponse.next();
   const url = req.nextUrl.clone();
   url.pathname = "/login";
@@ -15,6 +18,6 @@ export function proxy(req: NextRequest) {
 
 export const config = {
   matcher: [
-    "/((?!_next/static|_next/image|favicon.ico|robots.txt|manifest.webmanifest|sw.js|offline.html|icons/|.*\\.(?:png|jpg|jpeg|gif|svg|webp|ico)$).*)",
+    "/((?!_next/static|_next/image|favicon.ico|robots.txt|sitemap.xml|manifest.webmanifest|sw.js|offline.html|icons/|.*\\.(?:png|jpg|jpeg|gif|svg|webp|ico)$).*)",
   ],
 };

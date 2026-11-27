@@ -83,7 +83,7 @@ export type NavItem = { href: string; label: string; icon: string; owner?: boole
 export type NavGroup = { title: string; items: NavItem[] };
 
 export const NAV_GROUPS: NavGroup[] = [
-  { title: "Overview", items: [{ href: "/", label: "Dashboard", icon: "LayoutDashboard", owner: true }] },
+  { title: "Overview", items: [{ href: "/dashboard", label: "Dashboard", icon: "LayoutDashboard", owner: true }] },
   {
     title: "Operations",
     items: [

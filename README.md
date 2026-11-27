@@ -4,6 +4,10 @@ A web app for a transport and trading business in **Surat, Gujarat**. Goods are 
 
 This is a **template**: the exact requirements are not final, so everything that may change (incoming and outgoing types, expense categories, payment modes and terms, units, states) is editable in **Settings**, never hard-coded.
 
+## Public website
+
+Visitors see a presentable site before logging in: Home (`/`), Features, About, Contact, Privacy policy and Terms & legal, all with the same navbar, footer and light/dark theme. The login page matches. The app itself starts at `/dashboard`. Edit your business name, email, phone and address in `src/lib/site.ts` (or set `NEXT_PUBLIC_CONTACT_EMAIL`, `NEXT_PUBLIC_CONTACT_PHONE`, `NEXT_PUBLIC_CONTACT_WHATSAPP` and `NEXT_PUBLIC_SITE_URL`). The contact form opens the visitor's own email app; nothing is stored. The privacy and legal pages are plain-language templates: have them reviewed before relying on them.
+
 ## Panels
 
 | Panel | What it does |

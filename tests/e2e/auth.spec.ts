@@ -26,7 +26,7 @@ test.describe("signed out", () => {
 
 test.describe("owner", () => {
   test("sees 4 groups and 14 links", async ({ page }) => {
-    await page.goto("/");
+    await page.goto("/dashboard");
     const nav = page.locator("aside nav");
     await expect(nav.locator("a")).toHaveCount(14);
     await expect(nav.getByText(/^(Overview|Operations|Accounts|Admin)$/)).toHaveCount(4);
@@ -42,7 +42,7 @@ test.describe("staff", () => {
   });
 
   test("owner pages redirect to outgoing", async ({ page }) => {
-    for (const p of ["/", "/ledger", "/ageing", "/staff", "/profit-loss", "/activity", "/settings"]) {
+    for (const p of ["/dashboard", "/ledger", "/ageing", "/staff", "/profit-loss", "/activity", "/settings"]) {
       await page.goto(p);
       await expect(page).toHaveURL(/\/outgoing/);
     }

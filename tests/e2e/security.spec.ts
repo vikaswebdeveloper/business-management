@@ -2,7 +2,7 @@ import ExcelJS from "exceljs";
 import { expect, test } from "@playwright/test";
 import { STAFF_STATE, choose, openCard } from "./helpers";
 
-const OWNER_PAGES = ["/", "/ledger", "/ageing", "/staff", "/profit-loss", "/activity", "/settings", "/summary"];
+const OWNER_PAGES = ["/dashboard", "/ledger", "/ageing", "/staff", "/profit-loss", "/activity", "/settings", "/summary"];
 const ALL_PAGES = [...OWNER_PAGES, "/incoming", "/outgoing", "/stock", "/payments", "/expenses", "/returns", "/account", "/print/outgoing/1", "/print/summary", "/export/stock"];
 
 test.describe("signed out", () => {
@@ -85,7 +85,7 @@ test.describe("signed out", () => {
 
 test.describe("session cookie", () => {
   test("is httpOnly and same-site, and is not readable from scripts", async ({ page, context }) => {
-    await page.goto("/");
+    await page.goto("/dashboard");
     const cookie = (await context.cookies()).find((c) => c.name.endsWith("bms_session"));
     expect(cookie).toBeDefined();
     expect(cookie!.httpOnly).toBe(true);

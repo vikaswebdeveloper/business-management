@@ -1,6 +1,8 @@
 import type { MetadataRoute } from "next";
 
-// A private business app: keep every page out of search engines.
+// The public pages may be indexed. The application itself (everything behind the login) never is.
 export default function robots(): MetadataRoute.Robots {
-  return { rules: { userAgent: "*", disallow: "/" } };
+  return {
+    rules: { userAgent: "*", allow: ["/$", "/about", "/features", "/contact", "/privacy", "/legal"], disallow: "/" },
+  };
 }

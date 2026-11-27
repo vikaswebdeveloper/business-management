@@ -41,7 +41,7 @@ import { cn } from "@/lib/utils";
 
 export const metadata: Metadata = { title: "Dashboard" };
 
-export default function Page({ searchParams }: PageProps<"/">) {
+export default function Page({ searchParams }: PageProps<"/dashboard">) {
   return (
     <Suspense fallback={<Loading />}>
       <Content searchParams={searchParams} />

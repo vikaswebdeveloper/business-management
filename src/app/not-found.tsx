@@ -16,7 +16,7 @@ export default function NotFound() {
           The page you are looking for does not exist or may have been moved.
         </p>
         <div className="mt-5 flex justify-center gap-2">
-          <Link href="/" className={cn(buttonVariants())}>
+          <Link href="/dashboard" className={cn(buttonVariants())}>
             <Home className="size-4" />
             Go to dashboard
           </Link>

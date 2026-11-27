@@ -43,8 +43,8 @@ export async function login(fd: FormData): Promise<ActionState> {
     summary: `${user.name} logged in`,
   });
   const isOwner = user.role === "OWNER";
-  if (next && (isOwner || next !== "/")) redirect(next);
-  redirect(isOwner ? "/" : STAFF_HOME);
+  if (next && next !== "/" && (isOwner || next !== "/dashboard")) redirect(next);
+  redirect(isOwner ? "/dashboard" : STAFF_HOME);
 }
 
 export async function logout(): Promise<void> {

@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 import { kpi } from "./helpers";
 
 test("today strip, comparison badges and profit", async ({ page }) => {
-  await page.goto("/");
+  await page.goto("/dashboard");
   await expect(page.getByRole("heading", { name: "Today" })).toBeVisible();
   await expect(page.getByLabel("Needs attention")).toBeVisible();
   expect(await page.getByText(/vs previous \d+ days/).count()).toBeGreaterThanOrEqual(6);
@@ -11,7 +11,7 @@ test("today strip, comparison badges and profit", async ({ page }) => {
 });
 
 test("charts have real colors", async ({ page }) => {
-  await page.goto("/");
+  await page.goto("/dashboard");
   const line = page.locator(".recharts-line-curve").first();
   await expect(line).toBeVisible();
   const stroke = await line.evaluate((el) => getComputedStyle(el).stroke);

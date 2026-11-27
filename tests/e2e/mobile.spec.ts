@@ -9,7 +9,7 @@ test("menu opens and navigates", async ({ page }) => {
 });
 
 test("no page scrolls sideways", async ({ page }) => {
-  for (const p of ["/", "/incoming", "/outgoing", "/stock", "/payments", "/returns", "/ledger", "/ageing", "/expenses", "/staff", "/profit-loss", "/activity", "/settings", "/account"]) {
+  for (const p of ["/", "/features", "/about", "/contact", "/privacy", "/legal", "/login", "/dashboard", "/incoming", "/outgoing", "/stock", "/payments", "/returns", "/ledger", "/ageing", "/expenses", "/staff", "/profit-loss", "/activity", "/settings", "/account"]) {
     await page.goto(p, { waitUntil: "networkidle" });
     const over = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
     expect(over, p).toBeLessThanOrEqual(0);

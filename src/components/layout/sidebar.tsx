@@ -61,7 +61,7 @@ function groupsFor(user: SidebarUser): NavGroup[] {
 
 function isActive(pathname: string | null, href: string) {
   if (!pathname) return false;
-  return href === "/" ? pathname === "/" : pathname === href || pathname.startsWith(href + "/");
+  return pathname === href || pathname.startsWith(href + "/");
 }
 
 const tipClass =

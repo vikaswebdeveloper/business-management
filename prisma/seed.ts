@@ -109,6 +109,7 @@ async function wipe() {
   await db.item.deleteMany();
   await db.option.deleteMany();
   await db.auditLog.deleteMany();
+  await db.loginAttempt.deleteMany();
 }
 
 async function main() {

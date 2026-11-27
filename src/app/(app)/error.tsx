@@ -21,7 +21,7 @@ export default function Error({ error, retry }: { error: Error & { digest?: stri
           <RotateCw className="size-4" />
           Try again
         </Button>
-        <Button variant="outline" render={<Link href="/" />}>
+        <Button variant="outline" render={<Link href="/dashboard" />}>
           <Home className="size-4" />
           Home
         </Button>
