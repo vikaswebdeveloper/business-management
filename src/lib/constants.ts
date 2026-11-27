@@ -90,6 +90,8 @@ export const NAV_GROUPS: NavGroup[] = [
       { href: "/incoming", label: "Product Incoming", icon: "ArrowDownToLine" },
       { href: "/outgoing", label: "Product Outgoing", icon: "ArrowUpFromLine" },
       { href: "/stock", label: "Stock", icon: "Boxes" },
+      { href: "/prices", label: "Price list", icon: "Tag" },
+      { href: "/routes", label: "Routes & places", icon: "Route" },
       { href: "/payments", label: "Payments", icon: "Wallet" },
       { href: "/expenses", label: "Expenses", icon: "Receipt" },
       { href: "/returns", label: "Returns & adjustments", icon: "Undo2" },

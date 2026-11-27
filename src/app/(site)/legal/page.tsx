@@ -17,7 +17,7 @@ const SECTIONS = [
   { n: 6, title: "Intellectual property" },
   { n: 7, title: "Limit of liability" },
   { n: 8, title: "Governing law" },
-  { n: 9, title: "Changes and contact" },
+  { n: 9, title: "Changes and support" },
 ];
 
 export default function LegalPage() {
@@ -71,10 +71,10 @@ export default function LegalPage() {
           <p>These terms are governed by the laws of India. Courts at Surat, Gujarat have jurisdiction, unless the law says otherwise.</p>
         </LegalSection>
 
-        <LegalSection n={9} title="Changes and contact">
+        <LegalSection n={9} title="Changes and support">
           <p>
             We may update these terms and will change the date above. Continuing to use the service after a change means you accept it. Questions? See our <Link className="font-medium text-primary hover:underline" href="/privacy">privacy policy</Link> or{" "}
-            <Link className="font-medium text-primary hover:underline" href="/contact">contact us</Link>.
+            <Link className="font-medium text-primary hover:underline" href="/support">get support</Link>.
           </p>
           <p className="text-xs">This page is a general template and is not legal advice. Please have it reviewed by a lawyer for your own business before relying on it.</p>
         </LegalSection>

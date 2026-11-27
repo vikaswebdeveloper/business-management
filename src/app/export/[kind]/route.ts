@@ -18,7 +18,7 @@ import { getAgeing, getExpenseByCategory, getMonthly, getPartyBalances, getState
 import { ADJUST_REASON_LABEL, CHEQUE_LABEL, STAFF_KINDS } from "@/lib/constants";
 import type { SP } from "@/lib/paginate";
 
-const STAFF_ALLOWED = ["incoming", "outgoing", "payments", "expenses", "stock", "returns", "adjustments"];
+const STAFF_ALLOWED = ["incoming", "outgoing", "payments", "expenses", "stock", "returns", "adjustments", "prices"];
 const KINDS = [...STAFF_ALLOWED, "staff-payments", "ledger", "statement", "profit-loss", "ageing"];
 
 const ymd = (d: Date) => toISODate(d).replaceAll("-", "");
@@ -227,6 +227,24 @@ export async function GET(req: NextRequest, ctx: RouteContext<"/export/[kind]">)
         rows.map((r): Cell[] => [r.date, r.staff.name, r.staff.role, kinds[r.kind] ?? r.kind, r.mode?.name, num(r.amount), r.note]),
         { title: `Staff payments ${fmtDate(range.from)} to ${fmtDate(range.to)}` },
       );
+      break;
+    }
+    case "prices": {
+      const items = await db.item.findMany({ where: { active: true }, orderBy: { name: "asc" } });
+      addSheet(
+        wb,
+        "Price list",
+        [
+          { header: "Product", width: 28 },
+          { header: "Unit", width: 8 },
+          { header: "Selling price", type: "money" },
+          { header: "Purchase price", type: "money" },
+          { header: "Margin", type: "money" },
+        ],
+        items.map((i): Cell[] => [i.name, i.unit, num(i.defaultRate), num(i.purchaseRate), num(i.defaultRate) - num(i.purchaseRate)]),
+        { title: `Price list as on ${fmtDate(today)}` },
+      );
+      filename = `price-list-${ymd(today)}.xlsx`;
       break;
     }
     case "stock": {

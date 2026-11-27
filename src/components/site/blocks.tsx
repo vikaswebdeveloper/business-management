@@ -47,16 +47,48 @@ export function FeatureCard({ icon, title, children }: { icon: React.ReactNode; 
   );
 }
 
-/** Header of inner pages (About, Contact, Privacy ...) */
-export function PageHero({ eyebrow, title, description }: { eyebrow: string; title: React.ReactNode; description?: string }) {
+/** Header of inner pages (Features, Help, About ...). The background behind it is the same on every page. */
+export function PageHero({
+  eyebrow,
+  title,
+  description,
+  icon,
+  chips,
+}: {
+  eyebrow: string;
+  title: React.ReactNode;
+  description?: string;
+  icon?: React.ReactNode;
+  chips?: string[];
+}) {
   return (
-    <section className="relative overflow-hidden border-b border-border/60">
-      <div className="pointer-events-none absolute -top-24 -right-16 size-80 rounded-full bg-[radial-gradient(closest-side,color-mix(in_oklch,var(--brand-2)_16%,transparent),transparent)]" />
-      <div className="pointer-events-none absolute -bottom-24 -left-16 size-80 rounded-full bg-[radial-gradient(closest-side,color-mix(in_oklch,var(--primary)_14%,transparent),transparent)]" />
-      <Container className="relative py-14 sm:py-20">
-        <Eyebrow>{eyebrow}</Eyebrow>
-        <h1 className="mt-4 max-w-3xl text-3xl font-semibold tracking-tight sm:text-4xl">{title}</h1>
-        {description && <p className="mt-4 max-w-2xl text-base leading-relaxed text-muted-foreground">{description}</p>}
+    <section className="relative">
+      <Container className="relative grid items-center gap-10 pt-28 pb-12 sm:pt-32 sm:pb-16 lg:grid-cols-[minmax(0,1fr)_auto]">
+        <div>
+          <Eyebrow>{eyebrow}</Eyebrow>
+          <h1 className="mt-4 max-w-3xl text-3xl font-semibold tracking-tight sm:text-4xl">{title}</h1>
+          {description && <p className="mt-4 max-w-2xl text-base leading-relaxed text-muted-foreground">{description}</p>}
+          {chips && (
+            <ul className="mt-6 flex flex-wrap gap-2">
+              {chips.map((c) => (
+                <li key={c} className="rounded-full border bg-card/80 px-3 py-1 text-xs font-medium text-muted-foreground">
+                  {c}
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+        {icon && (
+          <div aria-hidden className="relative mr-6 hidden size-44 shrink-0 lg:block">
+            <div className="absolute inset-0 rounded-[2.5rem] border bg-card/70 shadow-xl shadow-primary/10" />
+            <div className="absolute inset-3 rounded-[2rem] border border-dashed border-primary/30" />
+            <div className="absolute inset-0 grid place-items-center">
+              <span className="grid size-20 place-items-center rounded-3xl bg-brand text-white shadow-lg shadow-primary/30 [&_svg]:size-9">{icon}</span>
+            </div>
+            <span className="absolute -top-3 -right-3 size-6 rounded-full bg-brand-2/80" />
+            <span className="absolute -bottom-2 -left-2 size-4 rounded-full bg-primary/60" />
+          </div>
+        )}
       </Container>
     </section>
   );
@@ -81,8 +113,8 @@ export function CtaBand({
             <Link href="/login" className={cn(buttonVariants({ variant: "secondary", size: "lg" }), "bg-white text-indigo-700 hover:bg-white/90")}>
               Log in <ArrowRight className="size-4" />
             </Link>
-            <Link href="/contact" className={cn(buttonVariants({ variant: "outline", size: "lg" }), "border-white/40 bg-transparent text-white hover:bg-white/10 hover:text-white")}>
-              Talk to us
+            <Link href="/support" className={cn(buttonVariants({ variant: "outline", size: "lg" }), "border-white/40 bg-transparent text-white hover:bg-white/10 hover:text-white")}>
+              Get support
             </Link>
           </div>
         </div>

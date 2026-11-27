@@ -54,9 +54,7 @@ export default function HomePage() {
     <>
       {/* hero */}
       <section className="relative overflow-hidden">
-        <div className="pointer-events-none absolute -top-32 -left-24 size-[30rem] rounded-full bg-[radial-gradient(closest-side,color-mix(in_oklch,var(--primary)_20%,transparent),transparent)]" />
-        <div className="pointer-events-none absolute -top-20 -right-24 size-[32rem] rounded-full bg-[radial-gradient(closest-side,color-mix(in_oklch,var(--brand-2)_18%,transparent),transparent)]" />
-        <Container className="relative grid items-center gap-12 py-14 sm:py-20 lg:grid-cols-[minmax(0,1.05fr)_minmax(0,1fr)] lg:py-24">
+        <Container className="relative grid items-center gap-12 pt-28 pb-14 sm:pt-32 sm:pb-20 lg:grid-cols-[minmax(0,1.05fr)_minmax(0,1fr)] lg:pt-36 lg:pb-24">
           <div>
             <Eyebrow>Made for transport and trading businesses</Eyebrow>
             <h1 className="mt-5 text-4xl leading-[1.1] font-semibold tracking-tight sm:text-5xl">
@@ -89,7 +87,7 @@ export default function HomePage() {
       </section>
 
       {/* numbers */}
-      <section className="border-y border-border/60 bg-card/60">
+      <section>
         <Container className="grid grid-cols-2 gap-6 py-8 text-center lg:grid-cols-4">
           {[
             { v: "1 entry", l: "per trip, that is all" },
@@ -129,7 +127,7 @@ export default function HomePage() {
       </section>
 
       {/* how it works */}
-      <section id="how-it-works" className="scroll-mt-20 border-y border-border/60 bg-card/60 py-16 sm:py-24">
+      <section id="how-it-works" className="scroll-mt-20 py-16 sm:py-24">
         <Container>
           <SectionHead eyebrow="How it works" title="From the road to the report in three steps" />
           <ol className="mt-12 grid gap-5 md:grid-cols-3">
@@ -190,7 +188,7 @@ export default function HomePage() {
       </section>
 
       {/* security */}
-      <section id="security" className="scroll-mt-20 border-t border-border/60 bg-card/60 py-16 sm:py-24">
+      <section id="security" className="scroll-mt-20 py-16 sm:py-24">
         <Container>
           <SectionHead eyebrow="Trust and security" title="Built to keep your business data safe" description="Your accounts are private. Access is controlled, changes are tracked and the data stays in your own database." />
           <div className="mt-12 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">

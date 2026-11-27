@@ -5,6 +5,8 @@ const PAGES = [
   "/incoming",
   "/outgoing",
   "/stock",
+  "/prices",
+  "/routes",
   "/payments",
   "/returns",
   "/returns?tab=adjustments",

@@ -25,10 +25,10 @@ test.describe("signed out", () => {
 });
 
 test.describe("owner", () => {
-  test("sees 4 groups and 14 links", async ({ page }) => {
+  test("sees 4 groups and 16 links", async ({ page }) => {
     await page.goto("/dashboard");
     const nav = page.locator("aside nav");
-    await expect(nav.locator("a")).toHaveCount(14);
+    await expect(nav.locator("a")).toHaveCount(16);
     await expect(nav.getByText(/^(Overview|Operations|Accounts|Admin)$/)).toHaveCount(4);
   });
 });
@@ -36,9 +36,9 @@ test.describe("owner", () => {
 test.describe("staff", () => {
   test.use({ storageState: STAFF_STATE });
 
-  test("menu has 6 links", async ({ page }) => {
+  test("menu has 8 links", async ({ page }) => {
     await page.goto("/outgoing");
-    await expect(page.locator("aside nav a")).toHaveCount(6);
+    await expect(page.locator("aside nav a")).toHaveCount(8);
   });
 
   test("owner pages redirect to outgoing", async ({ page }) => {

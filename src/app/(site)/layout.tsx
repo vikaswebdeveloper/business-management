@@ -18,6 +18,11 @@ export default function SiteLayout({ children }: { children: React.ReactNode }) 
       >
         Skip to content
       </a>
+      <div
+        data-site-backdrop
+        aria-hidden
+        className="pointer-events-none fixed inset-0 -z-10 [background-image:radial-gradient(color-mix(in_oklch,var(--foreground)_9%,transparent)_1px,transparent_1px)] [background-size:26px_26px] [mask-image:linear-gradient(to_bottom,black,transparent_85%)]"
+      />
       <SiteHeader />
       <main id="content" className="flex-1">
         {children}

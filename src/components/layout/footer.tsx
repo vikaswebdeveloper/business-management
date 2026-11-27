@@ -19,7 +19,7 @@ export function Footer() {
     <footer className="mt-auto border-t border-border/70 bg-card">
       <div className="mx-auto grid w-full max-w-7xl gap-8 px-4 py-10 sm:px-6 md:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)_minmax(0,1fr)] lg:px-8">
         <div>
-          <div className="flex items-center gap-3">
+          <Link href="/" aria-label="Business Manager home" className="flex w-fit items-center gap-3">
             <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-brand text-white">
               <BriefcaseBusiness className="size-5" />
             </span>
@@ -29,7 +29,7 @@ export function Footer() {
               </div>
               <div className="text-sm text-muted-foreground">Inventory · Payments · Accounts</div>
             </div>
-          </div>
+          </Link>
           <p className="mt-4 max-w-md text-[15px] leading-relaxed text-muted-foreground">
             Goods in from suppliers, deliveries to clients, payments, expenses and staff - every rupee tracked in one place.
           </p>

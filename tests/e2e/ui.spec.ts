@@ -47,3 +47,27 @@ test("business settings save", async ({ page }) => {
   await page.getByRole("button", { name: "Save details" }).click();
   await expect(page.getByRole("status")).toHaveText("Saved");
 });
+
+test("the logo and the site name in the app go to the home page", async ({ page }) => {
+  await page.goto("/stock");
+  await expect(page.locator("aside")).toHaveCount(1);
+  const brand = page.locator("aside").getByRole("link", { name: "Business Manager home" });
+  await expect(brand).toHaveAttribute("href", "/");
+  await brand.click();
+  await expect(page).toHaveURL(/\/$/);
+  await expect(page.locator("h1").first()).toContainText("Enter the day");
+});
+
+test("the footer logo goes to the home page", async ({ page }) => {
+  await page.goto("/stock");
+  await page.locator("footer").getByRole("link", { name: "Business Manager home" }).click();
+  await expect(page).toHaveURL(/\/$/);
+});
+
+test("on the phone the menu logo goes home too", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 800 });
+  await page.goto("/stock");
+  await page.getByRole("button", { name: "Open menu" }).click();
+  await page.getByRole("dialog").getByRole("link", { name: "Business Manager home" }).click();
+  await expect(page).toHaveURL(/\/$/);
+});

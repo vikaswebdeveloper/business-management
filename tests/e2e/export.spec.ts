@@ -39,6 +39,7 @@ for (const kind of [
   "expenses",
   "staff-payments",
   "stock",
+  "prices",
   "ledger",
   "ageing",
   "profit-loss",

@@ -2,7 +2,7 @@ import { SESSION_COOKIE } from "@/lib/constants";
 import { NextResponse, type NextRequest } from "next/server";
 
 // Pages anyone may open. Everything else needs a login.
-const PUBLIC_PATHS = new Set(["/", "/login", "/about", "/features", "/contact", "/privacy", "/legal"]);
+const PUBLIC_PATHS = new Set(["/", "/login", "/about", "/features", "/getting-started", "/help", "/whats-new", "/security", "/support", "/privacy", "/legal"]);
 
 export function proxy(req: NextRequest) {
   const { pathname, search } = req.nextUrl;

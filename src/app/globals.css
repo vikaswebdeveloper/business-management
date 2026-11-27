@@ -420,3 +420,23 @@ main > * {
     transform: none;
   }
 }
+
+/* floating site navbar: slides down when the page opens */
+@keyframes nav-in {
+  from {
+    opacity: 0;
+    transform: translateY(-14px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.nav-enter {
+  animation: nav-in 450ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+@media (prefers-reduced-motion: reduce) {
+  .nav-enter {
+    animation: none;
+  }
+}

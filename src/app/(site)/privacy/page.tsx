@@ -16,7 +16,7 @@ const SECTIONS = [
   { n: 6, title: "How we protect it" },
   { n: 7, title: "How long we keep it" },
   { n: 8, title: "Your choices" },
-  { n: 9, title: "Changes and contact" },
+  { n: 9, title: "Changes and support" },
 ];
 
 export default function PrivacyPage() {
@@ -52,7 +52,6 @@ export default function PrivacyPage() {
           <ul>
             <li>We do not sell your data and we do not share it for advertising.</li>
             <li>We do not use advertising or analytics trackers on this website.</li>
-            <li>We do not store what you type in the contact form. It only prepares an email in your own email app.</li>
           </ul>
         </LegalSection>
 
@@ -104,7 +103,7 @@ export default function PrivacyPage() {
           </ul>
         </LegalSection>
 
-        <LegalSection n={9} title="Changes and contact">
+        <LegalSection n={9} title="Changes and support">
           <p>
             We may update this policy and will change the date above when we do. For questions or requests write to{" "}
             <a className="font-medium text-primary hover:underline" href={`mailto:${SITE.email}`}>

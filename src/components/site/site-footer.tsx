@@ -9,8 +9,9 @@ const COLUMNS = [
     title: "Product",
     links: [
       { href: "/features", label: "Features" },
+      { href: "/getting-started", label: "Getting started" },
       { href: "/#how-it-works", label: "How it works" },
-      { href: "/#security", label: "Security" },
+      { href: "/whats-new", label: "What's new" },
       { href: "/login", label: "Log in" },
     ],
   },
@@ -18,12 +19,14 @@ const COLUMNS = [
     title: "Company",
     links: [
       { href: "/about", label: "About us" },
-      { href: "/contact", label: "Contact" },
+      { href: "/help", label: "Help and FAQ" },
+      { href: "/support", label: "Support" },
     ],
   },
   {
     title: "Legal",
     links: [
+      { href: "/security", label: "Security" },
       { href: "/privacy", label: "Privacy policy" },
       { href: "/legal", label: "Terms & legal" },
     ],

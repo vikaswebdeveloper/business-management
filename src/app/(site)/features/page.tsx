@@ -1,12 +1,15 @@
+import Link from "next/link";
 import type { Metadata } from "next";
 import {
   BarChart3,
   BookOpen,
   Boxes,
   CalendarDays,
+  Check,
   ClipboardList,
   FileSpreadsheet,
   Hourglass,
+  LayoutGrid,
   MessageCircle,
   Receipt,
   Tag,
@@ -14,6 +17,7 @@ import {
   Undo2,
   Users,
   Wallet,
+  X,
 } from "lucide-react";
 import { Container, CtaBand, FeatureCard, PageHero, SectionHead } from "@/components/site/blocks";
 
@@ -24,6 +28,8 @@ export const metadata: Metadata = {
 
 const GROUPS = [
   {
+    id: "daily",
+    n: "01",
     title: "Daily work",
     description: "The screens your team uses every day. Fast to fill, hard to get wrong.",
     items: [
@@ -34,6 +40,8 @@ const GROUPS = [
     ],
   },
   {
+    id: "accounts",
+    n: "02",
     title: "Stock and accounts",
     description: "Calculated for you from the daily entries.",
     items: [
@@ -44,6 +52,8 @@ const GROUPS = [
     ],
   },
   {
+    id: "reports",
+    n: "03",
     title: "Reports and control",
     description: "Understand the business and keep it under control.",
     items: [
@@ -57,6 +67,9 @@ const GROUPS = [
   },
 ];
 
+const BEFORE = ["Prices typed by hand, sometimes wrongly", "Stock counted at the end of the week", "Balances worked out on a calculator", "Profit known only after the month closes"];
+const AFTER = ["Prices fixed in one list and locked on entry", "Stock updates with every entry", "Balances calculated automatically", "Profit visible every day on the dashboard"];
+
 export default function FeaturesPage() {
   return (
     <>
@@ -64,11 +77,34 @@ export default function FeaturesPage() {
         eyebrow="Features"
         title="Simple to use every day. Complete when you need the details."
         description="Business Manager covers the whole cycle from a truck leaving the godown to the profit at the end of the month."
+        icon={<LayoutGrid />}
+        chips={GROUPS.map((g) => g.title)}
       />
-      {GROUPS.map((g, i) => (
-        <section key={g.title} className={i % 2 === 1 ? "border-y border-border/60 bg-card/60 py-14 sm:py-20" : "py-14 sm:py-20"}>
+
+      <div className="pb-6">
+        <Container>
+          <nav aria-label="Feature groups" className="flex flex-wrap gap-2">
+            {GROUPS.map((g) => (
+              <a
+                key={g.id}
+                href={`#${g.id}`}
+                className="inline-flex items-center gap-2 rounded-full border bg-card px-4 py-2 text-sm font-medium transition-colors hover:border-primary/40 hover:text-primary"
+              >
+                <span className="text-xs text-muted-foreground tabular-nums">{g.n}</span>
+                {g.title}
+              </a>
+            ))}
+          </nav>
+        </Container>
+      </div>
+
+      {GROUPS.map((g) => (
+        <section key={g.id} id={g.id} className="scroll-mt-28 py-12 sm:py-16">
           <Container>
-            <SectionHead center={false} title={g.title} description={g.description} />
+            <div className="flex items-end gap-4">
+              <span className="text-5xl font-semibold tracking-tight text-primary/20 tabular-nums sm:text-6xl">{g.n}</span>
+              <SectionHead center={false} title={g.title} description={g.description} />
+            </div>
             <div className={`mt-8 grid gap-4 sm:grid-cols-2 ${g.items.length === 4 ? "lg:grid-cols-4" : "lg:grid-cols-3"}`}>
               {g.items.map((f) => (
                 <FeatureCard key={f.title} icon={f.icon} title={f.title}>
@@ -79,6 +115,44 @@ export default function FeaturesPage() {
           </Container>
         </section>
       ))}
+
+      <section className="py-12 sm:py-16">
+        <Container>
+          <SectionHead eyebrow="The difference" title="Before and after" description="What changes when the day's entries do the accounting for you." />
+          <div className="mt-10 grid gap-4 md:grid-cols-2">
+            <div className="rounded-3xl border bg-card p-6 sm:p-8">
+              <h3 className="text-sm font-semibold tracking-wider text-muted-foreground uppercase">Without it</h3>
+              <ul className="mt-5 grid gap-3.5">
+                {BEFORE.map((t) => (
+                  <li key={t} className="flex items-start gap-3 text-[15px] text-muted-foreground">
+                    <span className="mt-0.5 grid size-6 shrink-0 place-items-center rounded-full bg-red-500/10 text-red-600 dark:text-red-400">
+                      <X className="size-3.5" />
+                    </span>
+                    {t}
+                  </li>
+                ))}
+              </ul>
+            </div>
+            <div className="relative overflow-hidden rounded-3xl border border-primary/30 bg-card p-6 shadow-lg shadow-primary/10 sm:p-8">
+              <div className="pointer-events-none absolute -top-16 -right-16 size-48 rounded-full bg-primary/10" />
+              <h3 className="relative text-sm font-semibold tracking-wider text-primary uppercase">With Business Manager</h3>
+              <ul className="relative mt-5 grid gap-3.5">
+                {AFTER.map((t) => (
+                  <li key={t} className="flex items-start gap-3 text-[15px]">
+                    <span className="mt-0.5 grid size-6 shrink-0 place-items-center rounded-full bg-emerald-500/12 text-emerald-600 dark:text-emerald-400">
+                      <Check className="size-3.5" />
+                    </span>
+                    {t}
+                  </li>
+                ))}
+              </ul>
+              <Link href="/getting-started" className="relative mt-6 inline-flex text-sm font-medium text-primary hover:underline">
+                See how to start
+              </Link>
+            </div>
+          </div>
+        </Container>
+      </section>
       <CtaBand />
     </>
   );

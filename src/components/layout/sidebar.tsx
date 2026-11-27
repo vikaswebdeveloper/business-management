@@ -17,7 +17,9 @@ import {
   LogOut,
   Menu,
   Receipt,
+  Route,
   Settings,
+  Tag,
   TrendingUp,
   Undo2,
   Users,
@@ -38,6 +40,8 @@ const ICONS: Record<string, LucideIcon> = {
   ArrowDownToLine,
   ArrowUpFromLine,
   Boxes,
+  Tag,
+  Route,
   Wallet,
   Receipt,
   Undo2,
@@ -70,7 +74,11 @@ const tipClass =
 function Brand({ size = "sm" }: { size?: "sm" }) {
   void size;
   return (
-    <>
+    <Link
+      href="/"
+      aria-label="Business Manager home"
+      className="flex items-center rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
+    >
       <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-brand text-white shadow-md shadow-primary/30">
         <BriefcaseBusiness className="size-4" />
       </span>
@@ -80,7 +88,7 @@ function Brand({ size = "sm" }: { size?: "sm" }) {
         </span>
         <span className="block text-[11px] leading-tight text-muted-foreground">Surat · Trading</span>
       </span>
-    </>
+    </Link>
   );
 }
 

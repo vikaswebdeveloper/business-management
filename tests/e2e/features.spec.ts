@@ -95,3 +95,32 @@ test.describe("staff", () => {
     await expect(page).toHaveURL(/\/outgoing/);
   });
 });
+
+test.describe("price list and routes", () => {
+  test("the price list shows every active product with fixed prices", async ({ page }) => {
+    await page.goto("/prices");
+    await expect(page.getByRole("heading", { name: "Price list" })).toBeVisible();
+    const row = page.locator("tbody tr").filter({ hasText: "Grey Fabric" });
+    await expect(row).toContainText("₹69.00");
+    await expect(row).toContainText("₹42.00");
+    await expect(page.getByRole("link", { name: "Edit prices" })).toBeVisible();
+  });
+
+  test("staff can see the price list but not edit it", async ({ browser }) => {
+    const ctx = await browser.newContext({ storageState: STAFF_STATE });
+    const page = await ctx.newPage();
+    await page.goto("/prices");
+    await expect(page.locator("tbody tr").first()).toBeVisible();
+    await expect(page.getByRole("link", { name: "Edit prices" })).toHaveCount(0);
+    await ctx.close();
+  });
+
+  test("routes and places are built from the trips", async ({ page }) => {
+    await page.goto("/routes?from=2000-01-01");
+    await expect(page.getByRole("heading", { name: "Routes & places" })).toBeVisible();
+    await expect(page.locator("tbody tr").first()).toContainText("→");
+    const trips = rupees(await kpi(page, "Trips").textContent());
+    expect(trips).toBeGreaterThan(100);
+    await expect(page.getByText("Surat").first()).toBeVisible();
+  });
+});

@@ -24,18 +24,20 @@ export default function LoginPage({ searchParams }: PageProps<"/login">) {
   return (
     <div className="flex min-h-svh w-full min-w-0 flex-col">
       <SiteHeader />
-      <main className="relative flex flex-1 items-center justify-center overflow-hidden px-4 py-10">
+      <main className="relative flex flex-1 items-center justify-center overflow-hidden px-4 pt-24 pb-10">
         <div className="pointer-events-none absolute -top-32 -left-32 size-[28rem] rounded-full bg-[radial-gradient(closest-side,color-mix(in_oklch,var(--primary)_25%,transparent),transparent)]" />
         <div className="pointer-events-none absolute -right-32 -bottom-32 size-[30rem] rounded-full bg-[radial-gradient(closest-side,color-mix(in_oklch,var(--brand-2)_25%,transparent),transparent)]" />
         <div className="pointer-events-none absolute top-1/3 -right-20 size-96 rounded-full bg-[radial-gradient(closest-side,oklch(0.75_0.12_230/0.15),transparent)]" />
         <div className="relative w-full max-w-sm">
           <div className="mb-6 flex flex-col items-center text-center">
+            <Link href="/" aria-label="Business Manager home" className="flex flex-col items-center rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-ring/60">
             <span className="grid size-12 place-items-center rounded-2xl bg-brand text-white shadow-lg shadow-primary/30">
               <BriefcaseBusiness className="size-6" />
             </span>
             <h1 className="mt-3 text-xl font-semibold">
               Business <span className="text-brand">Manager</span>
             </h1>
+            </Link>
             <p className="text-sm text-muted-foreground">Log in to continue</p>
           </div>
           <Suspense fallback={<div className="h-64 animate-pulse rounded-xl bg-muted" />}>
@@ -61,8 +63,8 @@ export default function LoginPage({ searchParams }: PageProps<"/login">) {
             <Link href="/legal" className="hover:text-primary">
               Terms &amp; legal
             </Link>
-            <Link href="/contact" className="hover:text-primary">
-              Contact
+            <Link href="/support" className="hover:text-primary">
+              Support
             </Link>
           </span>
         </div>
