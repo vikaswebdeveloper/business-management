@@ -25,7 +25,7 @@ test("client return raises stock and lowers the balance", async ({ page }) => {
   await page.goto("/returns");
   await page.getByRole("button", { name: "Client return" }).click();
   const dialog = page.getByRole("dialog");
-  await choose(page, dialog.getByLabel("Client"), /Patel Fashion House/);
+  await choose(page, dialog.getByLabel("Client", { exact: true }), /Patel Fashion House/);
   await choose(page, dialog.getByLabel("Item 1"), "Packing Cartons");
   await dialog.getByLabel("Quantity 1").fill("10");
   await dialog.getByRole("button", { name: "Save" }).click();
@@ -33,7 +33,7 @@ test("client return raises stock and lowers the balance", async ({ page }) => {
 
   expect(await stockOf(page, "Packing Cartons")).toBe(stockBefore + 10);
   await page.goto("/ledger");
-  expect(rupees(await balCell().textContent())).toBe(balBefore - 580);
+  expect(rupees(await balCell().textContent())).toBe(balBefore - 684); // 10 cartons at ₹58 plus 18% GST, rounded
 });
 
 test("damage adjustment lowers stock", async ({ page }) => {

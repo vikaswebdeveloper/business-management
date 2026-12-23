@@ -135,12 +135,13 @@ async function ItemsTab({ sp, editId, path }: SubProps) {
             <TableHeader>
               <TableRow>
                 <TableHead>Name</TableHead>
-                <TableHead>Unit</TableHead>
+                {/* the less important columns hide between tablet and wide desktop, where the table would not fit */}
+                <TableHead className="md:max-xl:hidden">Unit</TableHead>
                 <TableHead>HSN</TableHead>
                 <TableHead className="text-right">GST</TableHead>
                 <TableHead className="text-right">Selling price</TableHead>
                 <TableHead className="text-right">Purchase price</TableHead>
-                <TableHead className="text-right">Low-stock level</TableHead>
+                <TableHead className="text-right md:max-xl:hidden">Low-stock level</TableHead>
                 <TableHead>Status</TableHead>
                 <TableHead className="w-32" />
               </TableRow>
@@ -150,14 +151,14 @@ async function ItemsTab({ sp, editId, path }: SubProps) {
               {rows.map((r) => (
                 <TableRow key={r.id} className={cn(!r.active && "opacity-60")}>
                   <TableCell className="font-medium">{r.name}</TableCell>
-                  <TableCell>{r.unit}</TableCell>
+                  <TableCell className="md:max-xl:hidden">{r.unit}</TableCell>
                   <TableCell className="font-mono text-xs" data-hsn>{r.hsn ?? <span className="text-muted-foreground">-</span>}</TableCell>
                   <TableCell className="text-right tabular-nums" data-gst-rate>
                     {r.taxability === "TAXABLE" ? `${Number(r.gstRate)}%` : r.taxability === "NIL" ? "Nil" : r.taxability === "EXEMPT" ? "Exempt" : "Non-GST"}
                   </TableCell>
                   <TableCell className="text-right tabular-nums">{money2(r.defaultRate)}</TableCell>
                   <TableCell className="text-right tabular-nums">{money2(r.purchaseRate)}</TableCell>
-                  <TableCell className="text-right tabular-nums">{qty(r.lowStockLevel)}</TableCell>
+                  <TableCell className="text-right tabular-nums md:max-xl:hidden">{qty(r.lowStockLevel)}</TableCell>
                   <TableCell>{r.active ? <Badge variant="outline">Active</Badge> : <Badge variant="secondary">Inactive</Badge>}</TableCell>
                   <TableCell>
                     <div className="flex items-center justify-end">
@@ -204,10 +205,10 @@ async function PartiesTab({ type, sp, editId, path }: SubProps & { type: "CLIENT
             <TableHeader>
               <TableRow>
                 <TableHead>Name</TableHead>
-                <TableHead>Phone</TableHead>
+                <TableHead className="md:max-xl:hidden">Phone</TableHead>
                 <TableHead>City / State</TableHead>
                 <TableHead>GSTIN</TableHead>
-                <TableHead className="text-right">Opening balance</TableHead>
+                <TableHead className="text-right md:max-xl:hidden">Opening balance</TableHead>
                 <TableHead>Status</TableHead>
                 <TableHead className="w-32" />
               </TableRow>
@@ -221,10 +222,10 @@ async function PartiesTab({ type, sp, editId, path }: SubProps & { type: "CLIENT
                       {r.name}
                     </Link>
                   </TableCell>
-                  <TableCell>{r.phone}</TableCell>
+                  <TableCell className="md:max-xl:hidden">{r.phone}</TableCell>
                   <TableCell>{[r.city, r.state].filter(Boolean).join(", ")}</TableCell>
                   <TableCell className="font-mono text-xs" data-gstin>{r.gstin ?? <span className="font-sans text-muted-foreground">Unregistered</span>}</TableCell>
-                  <TableCell className="text-right tabular-nums">{money(r.openingBalance)}</TableCell>
+                  <TableCell className="text-right tabular-nums md:max-xl:hidden">{money(r.openingBalance)}</TableCell>
                   <TableCell>{r.active ? <Badge variant="outline">Active</Badge> : <Badge variant="secondary">Inactive</Badge>}</TableCell>
                   <TableCell>
                     <div className="flex items-center justify-end">

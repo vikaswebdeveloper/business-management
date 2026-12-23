@@ -64,6 +64,13 @@ const GSTIN_RE = /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/;
 const B36 = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ";
 
 /** The 15th character of a GSTIN is a checksum of the first 14. */
+/** State code for a state name (old parties only have the name). */
+export function stateCodeOf(name: string | null | undefined): string {
+  if (!name) return "";
+  const n = name.trim().toLowerCase();
+  return Object.entries(GST_STATES).find(([, v]) => v.toLowerCase() === n)?.[0] ?? "";
+}
+
 export function gstinCheckDigit(first14: string): string {
   let sum = 0;
   for (let i = 0; i < 14; i++) {

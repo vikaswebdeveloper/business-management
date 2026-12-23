@@ -44,10 +44,24 @@ export function SiteForm({ section, fields }: { section: string; fields: SiteFie
           return (
             <label key={f.key} className="flex items-start gap-3 rounded-lg border p-3 sm:col-span-2">
               <input type="hidden" name={`${f.key}__present`} value="1" />
-              <input id={id} type="checkbox" name={f.key} defaultChecked={f.value === "true"} className="mt-0.5 size-4 accent-[var(--primary)]" />
+              <input
+                id={id}
+                type="checkbox"
+                name={f.key}
+                defaultChecked={f.value === "true"}
+                aria-labelledby={`${id}-label`}
+                aria-describedby={f.hint ? `${id}-hint` : undefined}
+                className="mt-0.5 size-4 accent-[var(--primary)]"
+              />
               <span>
-                <span className="block text-sm font-medium">{f.label}</span>
-                {f.hint && <span className="block text-xs text-muted-foreground">{f.hint}</span>}
+                <span id={`${id}-label`} className="block text-sm font-medium">
+                  {f.label}
+                </span>
+                {f.hint && (
+                  <span id={`${id}-hint`} className="block text-xs text-muted-foreground">
+                    {f.hint}
+                  </span>
+                )}
               </span>
             </label>
           );

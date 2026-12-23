@@ -80,9 +80,12 @@ export function Shortcuts({ owner, trips }: { owner: boolean; trips: boolean }) 
     const onHelp = () => setHelp(true);
     window.addEventListener("keydown", onKey);
     window.addEventListener(OPEN_HELP, onHelp);
+    // marks the page as ready for keys (the shortcuts load just after the page shows)
+    document.documentElement.dataset.shortcuts = "on";
     return () => {
       window.removeEventListener("keydown", onKey);
       window.removeEventListener(OPEN_HELP, onHelp);
+      delete document.documentElement.dataset.shortcuts;
     };
   }, [list, router]);
 

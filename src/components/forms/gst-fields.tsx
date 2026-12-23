@@ -5,7 +5,8 @@ import { Check, X } from "lucide-react";
 import { Field, TextField } from "@/components/forms/fields";
 import { FancySelect } from "@/components/forms/fancy-select";
 import { Input } from "@/components/ui/input";
-import { GST_RATES, GST_STATES, PARTY_GST_TYPES, financialYear, formatInvoiceNo, isValidGstin, normaliseGstin, stateFromGstin } from "@/lib/gst";
+import { GST_RATES, GST_STATES, PARTY_GST_TYPES, financialYear, formatInvoiceNo, isValidGstin, normaliseGstin, stateCodeOf, stateFromGstin } from "@/lib/gst";
+
 import { cn } from "@/lib/utils";
 
 type Dec = string | number | { toString(): string } | null | undefined;
@@ -23,13 +24,6 @@ export const TAXABILITY_OPTIONS = [
   { value: "NIL", label: "Nil rated" },
   { value: "NON_GST", label: "Non-GST supply" },
 ];
-
-/** State code for a state name (old parties only have the name). */
-export function stateCodeOf(name: string | null | undefined): string {
-  if (!name) return "";
-  const n = name.trim().toLowerCase();
-  return Object.entries(GST_STATES).find(([, v]) => v.toLowerCase() === n)?.[0] ?? "";
-}
 
 // ------------------------------------------------------------------ item
 

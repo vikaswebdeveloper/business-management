@@ -78,10 +78,12 @@ export function FilterBar({
     push(patch);
   }
 
+  // six or more filters only fit on one line on a laptop screen when each is a little narrower
+  const dense = filters.length >= 6;
   return (
     <div className="mb-5 grid grid-cols-2 gap-2 rounded-2xl border bg-card p-2.5 shadow-xs lg:flex lg:flex-row lg:flex-wrap lg:items-center">
       {!noSearch && (
-        <div className="relative col-span-2 lg:max-w-xs lg:min-w-48 lg:flex-1">
+        <div className={cn("relative col-span-2 lg:max-w-xs lg:flex-1", dense ? "lg:min-w-40 2xl:min-w-48" : "lg:min-w-48")}>
           {pending ? (
             <Loader2 className="absolute top-1/2 left-2.5 size-4 -translate-y-1/2 animate-spin text-primary" />
           ) : (
@@ -108,7 +110,7 @@ export function FilterBar({
           <FancySelect
             key={f.key}
             ariaLabel={f.label}
-            className="sm:w-36"
+            className={dense ? "sm:w-36 lg:w-[7.25rem] 2xl:w-36" : "sm:w-36"}
             triggerClassName={cn(active && "border-primary/50 text-primary")}
             options={[{ value: "", label: `All ${f.label}` }, ...f.options]}
             value={sp.get(f.key) ?? ""}

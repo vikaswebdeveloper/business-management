@@ -25,10 +25,10 @@ test.describe("signed out", () => {
 });
 
 test.describe("owner", () => {
-  test("sees 4 groups and 12 links", async ({ page }) => {
+  test("sees 4 groups and 13 links", async ({ page }) => {
     await page.goto("/dashboard");
     const nav = page.locator("aside nav");
-    await expect(nav.locator("a")).toHaveCount(12);
+    await expect(nav.locator("a")).toHaveCount(13);
     await expect(nav.getByText(/^(Overview|Buy and sell|Products|People and accounts)$/)).toHaveCount(4);
   });
 });
