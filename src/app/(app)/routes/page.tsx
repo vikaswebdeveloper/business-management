@@ -2,6 +2,7 @@ import { Suspense } from "react";
 import type { Metadata } from "next";
 import { MapPin, Route as RouteIcon, Truck, TrendingUp } from "lucide-react";
 import { db } from "@/lib/db";
+import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/auth";
 import { requestRange } from "@/lib/request";
 import { dateFilter } from "@/lib/filters";
@@ -14,7 +15,7 @@ import { Loading } from "@/components/layout/loading";
 import { BarList } from "@/components/charts/bar-list";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 
-export const metadata: Metadata = { title: "Routes & places" };
+export const metadata: Metadata = { title: "Trips" };
 
 export default function Page({ searchParams }: PageProps<"/routes">) {
   return (
@@ -28,7 +29,8 @@ type Route = { name: string; from: string; to: string; out: number; inn: number;
 
 async function Content({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const { range, today } = await requestRange(searchParams);
-  await requireUser();
+  const user = await requireUser();
+  if (!user.business.trips) redirect("/dashboard"); // only for businesses that record trips (Settings, Business)
   const where = { date: dateFilter(range) };
   const [out, inc, places] = await Promise.all([
     db.outgoing.groupBy({ by: ["fromPlace", "toPlace"], where, _count: true, _sum: { amount: true } }),
@@ -70,13 +72,13 @@ async function Content({ searchParams }: { searchParams: Promise<Record<string, 
 
   return (
     <>
-      <PageHeader title="Routes & places" description="Where your trucks go. Built from the from and to places on every purchase and delivery.">
+      <PageHeader title="Trips" description="Where your goods travel. Built from the vehicle, driver and from / to places recorded on purchases and sales. Turn trips on or off in Settings, Business.">
         <DateRangeFilter from={toISODate(range.from)} to={toISODate(range.to)} today={toISODate(today)} />
       </PageHeader>
       <KpiGrid>
         <Kpi label="Places" value={places.filter((p) => p.active).length} sub="Edit them in Settings, Lists" icon={<MapPin />} accent="violet" />
         <Kpi label="Routes used" value={list.length} icon={<RouteIcon />} accent="blue" />
-        <Kpi label="Trips" value={trips} sub="Purchases + deliveries" icon={<Truck />} accent="amber" />
+        <Kpi label="Trips" value={trips} sub="Purchases + sales" icon={<Truck />} accent="amber" />
         <Kpi label="Busiest route" value={list[0]?.name ?? "-"} sub={list[0] ? `${list[0].out + list[0].inn} trips` : undefined} icon={<TrendingUp />} accent="green" />
       </KpiGrid>
       <div className="mb-5 grid items-start gap-5 lg:grid-cols-3">
@@ -106,7 +108,7 @@ async function Content({ searchParams }: { searchParams: Promise<Record<string, 
             <TableHeader>
               <TableRow>
                 <TableHead>Route</TableHead>
-                <TableHead className="text-right">Deliveries</TableHead>
+                <TableHead className="text-right">Sales</TableHead>
                 <TableHead className="text-right">Purchases</TableHead>
                 <TableHead className="hidden text-right md:table-cell">Delivered value</TableHead>
                 <TableHead className="hidden text-right md:table-cell">Purchased value</TableHead>

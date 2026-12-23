@@ -1,10 +1,12 @@
 import type { MetadataRoute } from "next";
+import { getSiteInfo } from "@/lib/site-settings";
 
-export default function manifest(): MetadataRoute.Manifest {
+export default async function manifest(): Promise<MetadataRoute.Manifest> {
+  const { name } = await getSiteInfo();
   return {
-    name: "Business Manager",
-    short_name: "Business",
-    description: "Inventory, payments, expenses, staff and accounts for a trading business.",
+    name,
+    short_name: name.length <= 12 ? name : name.split(" ")[0].slice(0, 12),
+    description: "Orders, stock, payments, expenses, staff and accounts for your business.",
     id: "/",
     start_url: "/dashboard",
     scope: "/",
@@ -19,7 +21,8 @@ export default function manifest(): MetadataRoute.Manifest {
       { src: "/icons/maskable-512.png", sizes: "512x512", type: "image/png", purpose: "maskable" },
     ],
     shortcuts: [
-      { name: "New delivery", url: "/outgoing" },
+      { name: "Sales", url: "/outgoing" },
+      { name: "Purchases", url: "/incoming" },
       { name: "Payments", url: "/payments" },
       { name: "Expenses", url: "/expenses" },
     ],

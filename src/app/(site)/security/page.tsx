@@ -2,19 +2,22 @@ import Link from "next/link";
 import type { Metadata } from "next";
 import { ClipboardList, Database, Eye, Fingerprint, Globe, KeyRound, Lock, ShieldCheck, Users } from "lucide-react";
 import { Container, CtaBand, FeatureCard, PageHero, SectionHead } from "@/components/site/blocks";
-import { SITE } from "@/lib/site";
+import { getSiteInfo } from "@/lib/site-settings";
 
-export const metadata: Metadata = {
-  title: "Security",
-  description: `How ${SITE.name} protects your business data: logins, passwords, access control, the activity log and encrypted storage.`,
-};
+export async function generateMetadata(): Promise<Metadata> {
+  const info = await getSiteInfo();
+  return {
+    title: "Security",
+    description: `How ${info.name} protects your business data: logins, passwords, access control, the activity log and encrypted storage.`,
+  };
+}
 
 const PROTECTIONS = [
   { icon: <KeyRound />, title: "Strong passwords", text: "Passwords need 10 or more characters with letters and numbers, are checked against common passwords and are stored only as a slow one-way hash." },
-  { icon: <Fingerprint />, title: "Guess-proof logins", text: "Five wrong attempts lock an account for 15 minutes. Repeated attempts from one network address are limited too. Errors never reveal whether the username or the password was wrong." },
-  { icon: <Users />, title: "Owner and staff roles", text: "Staff can add entries only. Editing, deleting, reports, settings and users are owner-only, and this is checked on the server for every action." },
+  { icon: <Fingerprint />, title: "Guess-proof logins", text: "Five wrong attempts lock an account for 15 minutes. Repeated attempts from one network address are limited too. Errors never reveal whether the email or the password was wrong." },
+  { icon: <Users />, title: "Administrator, owner and staff", text: "Staff can add entries only. Editing, deleting, reports, settings and users are for owners. Only the administrator can switch between businesses. All of this is checked on the server for every action." },
   { icon: <ClipboardList />, title: "A log of every change", text: "Every add, edit, delete and login is recorded with who, when, and the old and new values." },
-  { icon: <Database />, title: "Your own database", text: "Data lives in a PostgreSQL database that you own, reached over an encrypted connection. Queries are parameterised, so injected text cannot run." },
+  { icon: <Database />, title: "Each business kept apart", text: "Every record belongs to one business and every query is limited to it, so one business can never see another's data. The database is reached over an encrypted connection, and queries are parameterised so injected text cannot run." },
   { icon: <Globe />, title: "Safe in the browser", text: "Security headers, a strict content policy, protected cookies and escaped output guard against scripts, framing and cross-site attacks." },
   { icon: <Lock />, title: "Sessions you control", text: "A login lasts 30 days on that device. Signing out, changing a password or deactivating a user ends their sessions straight away." },
   { icon: <Eye />, title: "Private by default", text: "Every page behind the login is hidden from search engines. Exports and print pages need a login too." },
@@ -29,20 +32,19 @@ const YOU = [
   "Tell us straight away if you think a password was seen by someone else.",
 ];
 
-export default function SecurityPage() {
+export default async function SecurityPage() {
+  const info = await getSiteInfo();
   return (
     <>
       <PageHero
-        eyebrow="Security"
         title="Your accounts are private, and we work to keep them that way"
         description="Here is what protects your business data, and what we ask of you in return."
         icon={<ShieldCheck />}
-        chips={["Roles", "Activity log", "Encrypted", "Lock-out"]}
       />
 
       <section className="pb-16 sm:pb-24">
         <Container>
-          <SectionHead eyebrow="What protects you" title="Eight layers of protection" center={false} />
+          <SectionHead title="Eight layers of protection" center={false} />
           <div className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
             {PROTECTIONS.map((p) => (
               <FeatureCard key={p.title} icon={p.icon} title={p.title}>
@@ -57,7 +59,6 @@ export default function SecurityPage() {
         <Container className="grid gap-10 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)]">
           <SectionHead
             center={false}
-            eyebrow="Your part"
             title="Six habits that keep it safe"
             description="Good security is shared. These habits matter as much as any technology."
           />
@@ -80,8 +81,8 @@ export default function SecurityPage() {
             <h2 className="text-xl font-semibold tracking-tight">Found a problem?</h2>
             <p className="mt-2 max-w-2xl text-[15px] leading-relaxed text-muted-foreground">
               If you notice something that looks unsafe, please tell us privately at{" "}
-              <a className="font-medium text-primary hover:underline" href={`mailto:${SITE.email}`}>
-                {SITE.email}
+              <a className="font-medium text-primary hover:underline" href={`mailto:${info.email}`}>
+                {info.email}
               </a>{" "}
               before sharing it with anyone else. See also our{" "}
               <Link className="font-medium text-primary hover:underline" href="/privacy">

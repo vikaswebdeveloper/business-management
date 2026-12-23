@@ -10,6 +10,7 @@ import { fillTemplate } from "@/lib/whatsapp";
 import { money } from "@/lib/money";
 import { buildHref } from "@/lib/url";
 import { PageHeader, Panel, EmptyRow, TableWrap } from "@/components/layout/page";
+import { SectionTabs } from "@/components/layout/section-tabs";
 import { Pagination } from "@/components/layout/pagination";
 import { Loading } from "@/components/layout/loading";
 import { Segmented } from "@/components/layout/segmented";
@@ -53,6 +54,7 @@ async function Content({ searchParams }: { searchParams: Promise<Record<string, 
 
   return (
     <>
+      <SectionTabs section="ledger" active="/ageing" />
       <PageHeader title="Dues ageing" description="How old the unpaid bills are. Payments and returns are applied to the oldest bills first.">
         <Segmented
           items={[

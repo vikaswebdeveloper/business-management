@@ -55,7 +55,7 @@ test("the logo and the site name in the app go to the home page", async ({ page 
   await expect(brand).toHaveAttribute("href", "/");
   await brand.click();
   await expect(page).toHaveURL(/\/$/);
-  await expect(page.locator("h1").first()).toContainText("Enter the day");
+  await expect(page.locator("h1").first()).toContainText("Run your business from one place");
 });
 
 test("the footer logo goes to the home page", async ({ page }) => {

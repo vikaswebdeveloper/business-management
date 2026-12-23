@@ -2,13 +2,16 @@ import type { Metadata } from "next";
 import { Sparkles } from "lucide-react";
 import { Container, PageHero } from "@/components/site/blocks";
 import { CHANGELOG, type ChangeKind } from "@/lib/changelog";
-import { SITE } from "@/lib/site";
+import { getSiteInfo } from "@/lib/site-settings";
 import { cn } from "@/lib/utils";
 
-export const metadata: Metadata = {
-  title: "What's new",
-  description: `The latest changes to ${SITE.name}.`,
-};
+export async function generateMetadata(): Promise<Metadata> {
+  const info = await getSiteInfo();
+  return {
+    title: "What's new",
+    description: `The latest changes to ${info.name}.`,
+  };
+}
 
 const KIND: Record<ChangeKind, string> = {
   New: "bg-emerald-500/12 text-emerald-700 dark:text-emerald-400",
@@ -20,11 +23,9 @@ export default function WhatsNewPage() {
   return (
     <>
       <PageHero
-        eyebrow="What's new"
         title="Updates and improvements"
         description="A dated list of what has changed, newest first."
         icon={<Sparkles />}
-        chips={[`Latest: version ${CHANGELOG[0].version}`]}
       />
       <section className="pb-16 sm:pb-24">
         <Container className="max-w-3xl">
@@ -39,9 +40,9 @@ export default function WhatsNewPage() {
                   )}
                 />
                 <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                  <span className="rounded-full bg-primary/10 px-2.5 py-0.5 text-xs font-semibold text-primary tabular-nums">Version {r.version}</span>
+                  <span className="text-xs font-semibold text-primary tabular-nums">Version {r.version}</span>
                   <time className="text-sm text-muted-foreground">{r.date}</time>
-                  {i === 0 && <span className="rounded-full bg-emerald-500/12 px-2.5 py-0.5 text-xs font-medium text-emerald-700 dark:text-emerald-400">Latest</span>}
+                  {i === 0 && <span className="text-xs font-medium text-emerald-700 dark:text-emerald-400">Latest</span>}
                 </div>
                 <h2 className="mt-2 text-xl font-semibold tracking-tight">{r.title}</h2>
                 <ul className="mt-3 grid gap-2.5 rounded-2xl border bg-card p-4 shadow-xs sm:p-5">

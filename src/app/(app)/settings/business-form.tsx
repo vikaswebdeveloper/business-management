@@ -11,7 +11,9 @@ import { addOption } from "@/app/actions";
 
 export function BusinessForm({
   values,
+  trips,
 }: {
+  trips: boolean;
   values: { businessName: string; address: string; phone: string; email: string; gstin: string; invoiceFooter: string; whatsappTemplate: string };
 }) {
   const [saved, setSaved] = useState(false);
@@ -55,6 +57,15 @@ export function BusinessForm({
       >
         <Textarea id="b-whatsappTemplate" name="whatsappTemplate" rows={4} defaultValue={values.whatsappTemplate} />
       </Field>
+      <label className="flex items-start gap-3 rounded-lg border p-3 sm:col-span-2">
+        <input type="checkbox" name="trips" defaultChecked={trips} className="mt-0.5 size-4 accent-[var(--primary)]" />
+        <span>
+          <span className="block text-sm font-medium">Record trips</span>
+          <span className="block text-xs text-muted-foreground">
+            Adds vehicle number, driver and from / to places to purchases and sales, and a Trips page. Useful if you deliver or transport goods yourself.
+          </span>
+        </span>
+      </label>
       {error && (
         <p role="alert" className="text-sm text-red-600 sm:col-span-2 dark:text-red-400">
           {error}

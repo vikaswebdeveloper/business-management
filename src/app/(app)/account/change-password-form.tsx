@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import { PasswordInput } from "@/components/ui/password-input";
 import { Field } from "@/components/forms/fields";
 import { useFormAction } from "@/components/forms/use-form-action";
 import { changePassword } from "@/app/auth-actions";
@@ -24,13 +24,13 @@ export function ChangePasswordForm() {
       noValidate
     >
       <Field label="Current password" required htmlFor="cp-current">
-        <Input id="cp-current" name="current" type="password" autoComplete="current-password" />
+        <PasswordInput id="cp-current" name="current" autoComplete="current-password" />
       </Field>
       <Field label="New password" required hint="At least 10 characters with letters and numbers" htmlFor="cp-next">
-        <Input id="cp-next" name="next" type="password" autoComplete="new-password" />
+        <PasswordInput id="cp-next" name="next" autoComplete="new-password" />
       </Field>
       <Field label="Confirm new password" required htmlFor="cp-confirm">
-        <Input id="cp-confirm" name="confirm" type="password" autoComplete="new-password" />
+        <PasswordInput id="cp-confirm" name="confirm" autoComplete="new-password" />
       </Field>
       {error && (
         <p role="alert" className="text-sm text-red-600 dark:text-red-400">

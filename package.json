@@ -13,9 +13,14 @@
     "db:reset": "prisma migrate reset --force && tsx prisma/seed.ts",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "test:e2e": "node scripts/free-port.mjs 3200 && next build && playwright test",
-    "test:all": "vitest run && node scripts/free-port.mjs 3200 && next build && playwright test",
-    "db:clean": "tsx prisma/clean.ts"
+    "test:e2e": "node scripts/free-port.mjs 3200 && node scripts/free-port.mjs 3201 && next build && playwright test",
+    "test:all": "vitest run && node scripts/free-port.mjs 3200 && node scripts/free-port.mjs 3201 && next build && playwright test",
+    "db:clean": "tsx prisma/clean.ts",
+    "db:create-platform": "tsx prisma/create-platform.ts",
+    "db:setup-accounts": "tsx prisma/setup-accounts.ts",
+    "db:reset-demo": "tsx prisma/reset-demo.ts",
+    "db:sample-payments": "tsx prisma/add-sample-payments.ts",
+    "test:integration": "vitest run --config vitest.integration.config.mts"
   },
   "dependencies": {
     "@base-ui/react": "^1.9.0",

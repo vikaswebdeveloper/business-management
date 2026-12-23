@@ -9,7 +9,7 @@ import {
   Hourglass,
   Receipt,
   ShoppingCart,
-  Truck,
+  ShoppingBag,
   TrendingUp,
   Users,
   Wallet,
@@ -32,6 +32,8 @@ import { pctChange, previousRange } from "@/lib/report-math";
 import { rangeDays, toISODate } from "@/lib/dates";
 import { money, qty } from "@/lib/money";
 import { PageHeader, Panel, Kpi, Change, LinkChevronTile } from "@/components/layout/page";
+import { SectionTabs } from "@/components/layout/section-tabs";
+import { SetupChecklist } from "@/components/layout/setup-checklist";
 import { DateRangeFilter } from "@/components/layout/date-range-filter";
 import { Loading } from "@/components/layout/loading";
 import { BarTrend, Donut, LineTrend } from "@/components/charts/charts";
@@ -71,17 +73,17 @@ function TodayTile({ tone, icon, label, value, wide }: { wide?: boolean; tone: k
 
 async function Content({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const { range, today } = await requestRange(searchParams);
-  await requireOwner();
+  const me = await requireOwner();
   const prev = previousRange(range);
   const days = rangeDays(range);
-  const stock = await getStock();
-  const [cur, before, monthly, slices, todayStats, attention, clients, suppliers] = await Promise.all([
+  const [stock, cur, before, monthly, slices, todayStats, attention, clients, suppliers] = await Promise.all([
+    getStock(),
     getSummary(range),
     getSummary(prev),
     getMonthly(range),
     getExpenseByCategory(range, true),
     getTodayStats(today),
-    getAttention(today, stock),
+    getAttention(today),
     getPartyBalances("CLIENT"),
     getPartyBalances("SUPPLIER"),
   ]);
@@ -97,9 +99,11 @@ async function Content({ searchParams }: { searchParams: Promise<Record<string, 
 
   return (
     <>
+      <SectionTabs section="dashboard" active="/dashboard" />
       <PageHeader title="Dashboard" description="How the business is doing - sales, costs, cash and what needs your attention.">
         <DateRangeFilter from={toISODate(range.from)} to={toISODate(range.to)} today={toISODate(today)} />
       </PageHeader>
+      <SetupChecklist businessId={me.business.id} viewerId={me.id} />
 
       <section className="mb-5 rounded-2xl border bg-card p-3 shadow-sm shadow-primary/5">
         <h2 className="mb-2.5 flex items-center gap-2 px-1 text-sm font-semibold">
@@ -111,7 +115,7 @@ async function Content({ searchParams }: { searchParams: Promise<Record<string, 
         </h2>
         <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-5">
           <TodayTile tone="sky" icon={<ArrowUpFromLine />} label="Sales today" value={money(t.sales)} />
-          <TodayTile tone="violet" icon={<Truck />} label="Deliveries" value={todayStats.deliveries} />
+          <TodayTile tone="violet" icon={<ShoppingBag />} label="Orders today" value={todayStats.deliveries} />
           <TodayTile tone="emerald" icon={<Wallet />} label="Cash in" value={money(t.cashIn)} />
           <TodayTile tone="indigo" icon={<WalletMinimal />} label="Paid to suppliers" value={money(t.cashOut - t.expenses - t.staff)} />
           <TodayTile wide tone="amber" icon={<Receipt />} label="Expenses" value={money(t.expenses)} />
@@ -168,8 +172,8 @@ async function Content({ searchParams }: { searchParams: Promise<Record<string, 
       <div className="mb-5 grid items-start gap-5 lg:grid-cols-3">
         <Panel title="Sales vs costs" description="Month by month" className="lg:col-span-2">
           <LineTrend
-            data={monthly.map((m) => ({ month: m.month, Sales: m.sales, Purchases: m.purchases, "Expenses + staff": m.expenses }))}
-            series={[{ key: "Sales" }, { key: "Purchases" }, { key: "Expenses + staff" }]}
+            data={monthly.map((m) => ({ month: m.month, Sales: m.sales, "Cost of goods sold": m.cogs, "Other costs": m.expenses }))}
+            series={[{ key: "Sales" }, { key: "Cost of goods sold" }, { key: "Other costs" }]}
           />
         </Panel>
         <Panel title="Where the money goes" description="Expenses by category">

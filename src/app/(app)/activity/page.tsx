@@ -3,11 +3,12 @@ import type { Metadata } from "next";
 import { db } from "@/lib/db";
 import { requireOwner } from "@/lib/auth";
 import { fresh } from "@/lib/request";
-import { pageInfo } from "@/lib/paginate";
+import { pagedRows } from "@/lib/paged";
 import { fmtDate, fmtDateTime } from "@/lib/dates";
 import { ENTITY_LABEL } from "@/lib/constants";
 import { buildHref } from "@/lib/url";
 import { PageHeader, Panel, EmptyRow, TableWrap } from "@/components/layout/page";
+import { SectionTabs } from "@/components/layout/section-tabs";
 import { Pagination } from "@/components/layout/pagination";
 import { Loading } from "@/components/layout/loading";
 import { Segmented } from "@/components/layout/segmented";
@@ -30,7 +31,7 @@ const FIELD_LABELS: Record<string, string> = {
   typeId: "Type",
   amount: "Amount",
   freight: "Freight",
-  truckNo: "Truck no.",
+  truckNo: "Vehicle no.",
   driverName: "Driver",
   fromPlace: "From",
   toPlace: "To",
@@ -70,7 +71,7 @@ const FIELD_LABELS: Record<string, string> = {
   wageType: "Wage type",
   wageAmount: "Wage",
   joinDate: "Joining date",
-  username: "Username",
+  username: "Login email",
 };
 
 const REF_KEYS = ["partyId", "itemId", "typeId", "modeId", "termId", "categoryId", "staffId"] as const;
@@ -106,9 +107,11 @@ async function Content({ searchParams }: { searchParams: Promise<Record<string, 
   const filter = sp.filter === "changes" || sp.filter === "logins" ? sp.filter : "";
   const where =
     filter === "changes" ? { action: { in: ["UPDATE", "DELETE"] } } : filter === "logins" ? { action: "LOGIN" } : {};
-  const total = await db.auditLog.count({ where });
-  const info = pageInfo(total, sp);
-  const rows = await db.auditLog.findMany({ where, orderBy: [{ at: "desc" }, { id: "desc" }], skip: info.skip, take: info.take, include: { user: true } });
+  const { rows, info } = await pagedRows(
+    sp,
+    () => db.auditLog.count({ where }),
+    (skip, take) => db.auditLog.findMany({ where, orderBy: [{ at: "desc" }, { id: "desc" }], skip, take, include: { user: true } }),
+  );
 
   const ids: Record<string, Set<number>> = { party: new Set(), item: new Set(), staff: new Set(), option: new Set() };
   const parsed = rows.map((r) => ({ before: parse(r.before), after: parse(r.after) }));
@@ -136,6 +139,7 @@ async function Content({ searchParams }: { searchParams: Promise<Record<string, 
   const path = "/activity";
   return (
     <>
+      <SectionTabs section="settings" active="/activity" />
       <PageHeader title="Activity log" description="Every change made in the app - who did what and when. Edits show what changed.">
         <Segmented
           items={[

@@ -1,6 +1,7 @@
 import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
+import { PasswordInput } from "@/components/ui/password-input";
 import { cn } from "@/lib/utils";
 
 export function Field({
@@ -21,7 +22,13 @@ export function Field({
   children: React.ReactNode;
 }) {
   return (
-    <div className={cn("grid content-start gap-1.5", full && "sm:col-span-2", className)}>
+    <div
+      className={cn(
+        "grid content-start gap-1.5",
+        full && "sm:col-span-2",
+        className,
+      )}
+    >
       <Label htmlFor={htmlFor}>
         {label}
         {required && <span className="text-primary">*</span>}
@@ -58,18 +65,33 @@ export function TextField({
   autoFocus?: boolean;
 }) {
   return (
-    <Field label={label} required={required} hint={hint} full={full} htmlFor={`f-${name}`}>
-      <Input
-        id={`f-${name}`}
-        name={name}
-        type={type}
-        defaultValue={defaultValue ?? ""}
-        placeholder={placeholder}
-        step={step}
-        inputMode={inputMode}
-        autoFocus={autoFocus}
-        autoComplete="off"
-      />
+    <Field
+      label={label}
+      required={required}
+      hint={hint}
+      full={full}
+      htmlFor={`f-${name}`}
+    >
+      {type === "password" ? (
+        <PasswordInput
+          id={`f-${name}`}
+          name={name}
+          autoFocus={autoFocus}
+          autoComplete="new-password"
+        />
+      ) : (
+        <Input
+          id={`f-${name}`}
+          name={name}
+          type={type}
+          defaultValue={defaultValue ?? ""}
+          placeholder={placeholder}
+          step={step}
+          inputMode={inputMode}
+          autoFocus={autoFocus}
+          autoComplete="off"
+        />
+      )}
     </Field>
   );
 }
@@ -93,7 +115,13 @@ export function TextAreaField({
 }) {
   return (
     <Field label={label} hint={hint} full={full} htmlFor={`f-${name}`}>
-      <Textarea id={`f-${name}`} name={name} rows={rows} defaultValue={defaultValue ?? ""} placeholder={placeholder} />
+      <Textarea
+        id={`f-${name}`}
+        name={name}
+        rows={rows}
+        defaultValue={defaultValue ?? ""}
+        placeholder={placeholder}
+      />
     </Field>
   );
 }
@@ -113,7 +141,12 @@ export function DateField({
 }) {
   return (
     <Field label={label} required={required} full={full} htmlFor={`f-${name}`}>
-      <Input id={`f-${name}`} name={name} type="date" defaultValue={defaultValue} />
+      <Input
+        id={`f-${name}`}
+        name={name}
+        type="date"
+        defaultValue={defaultValue}
+      />
     </Field>
   );
 }
@@ -150,7 +183,10 @@ export function AmountField({
 export function FormError({ message }: { message: string | null }) {
   if (!message) return null;
   return (
-    <p role="alert" className="text-sm text-red-600 sm:col-span-2 dark:text-red-400">
+    <p
+      role="alert"
+      className="text-sm text-red-600 sm:col-span-2 dark:text-red-400"
+    >
       {message}
     </p>
   );

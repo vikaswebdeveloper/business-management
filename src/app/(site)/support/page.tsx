@@ -2,26 +2,31 @@ import Link from "next/link";
 import type { Metadata } from "next";
 import { Clock, KeyRound, LifeBuoy, Mail, MapPin, MessageCircle, Phone, ShieldAlert } from "lucide-react";
 import { Container, FeatureCard, PageHero, SectionHead } from "@/components/site/blocks";
-import { SITE } from "@/lib/site";
+import { EnquiryForm } from "@/components/site/enquiry-form";
+import { getSiteInfo, whatsappLink } from "@/lib/site-settings";
 
-export const metadata: Metadata = {
-  title: "Support",
-  description: `How to get help with ${SITE.name}: before you ask, how to reach us and what to do if you are locked out.`,
-};
+export async function generateMetadata(): Promise<Metadata> {
+  const info = await getSiteInfo();
+  return {
+    title: "Support",
+    description: `How to get help with ${info.name}: before you ask, how to reach us and what to do if you are locked out.`,
+  };
+}
 
-export default function SupportPage() {
-  const wa = `https://wa.me/${SITE.whatsapp}?text=${encodeURIComponent("Hello, I need help with Business Manager.")}`;
-  const methods = [
-    { icon: <Mail />, k: "Email", v: SITE.email, href: `mailto:${SITE.email}`, tint: "bg-blue-500/12 text-blue-600 dark:text-blue-400" },
-    { icon: <Phone />, k: "Phone", v: SITE.phone, href: `tel:${SITE.phone.replace(/\s/g, "")}`, tint: "bg-emerald-500/12 text-emerald-600 dark:text-emerald-400" },
-    { icon: <MessageCircle />, k: "WhatsApp", v: "Message us", href: wa, tint: "bg-green-500/12 text-green-600 dark:text-green-400" },
-    { icon: <Clock />, k: "Hours", v: SITE.hours, tint: "bg-amber-500/12 text-amber-600 dark:text-amber-400" },
-    { icon: <MapPin />, k: "Based in", v: SITE.location, tint: "bg-violet-500/12 text-violet-600 dark:text-violet-400" },
+export default async function SupportPage() {
+  const info = await getSiteInfo();
+  const wa = whatsappLink(info, `Hello, I need help with ${info.name}.`);
+  const methods: { icon: React.ReactNode; k: string; v: string; href?: string; tint: string }[] = [
+    { icon: <Mail />, k: "Email", v: info.email, href: `mailto:${info.email}`, tint: "bg-blue-500/12 text-blue-600 dark:text-blue-400" },
+    { icon: <Phone />, k: "Phone", v: info.phone, href: `tel:${info.phone.replace(/[^\d+]/g, "")}`, tint: "bg-emerald-500/12 text-emerald-600 dark:text-emerald-400" },
+    ...(wa ? [{ icon: <MessageCircle />, k: "WhatsApp", v: "Message us", href: wa, tint: "bg-green-500/12 text-green-600 dark:text-green-400" }] : []),
+    ...(info.hours ? [{ icon: <Clock />, k: "Hours", v: info.hours, tint: "bg-amber-500/12 text-amber-600 dark:text-amber-400" }] : []),
+    { icon: <MapPin />, k: info.address ? "Address" : "Based in", v: info.address || info.location, tint: "bg-violet-500/12 text-violet-600 dark:text-violet-400" },
   ];
   const lockout = [
     "You type a wrong password five times in a row and the account locks for 15 minutes. Wait, then try again.",
-    "If you forgot your password, ask the owner to set a new one in Settings, Users.",
-    "If the owner is locked out, contact support with your username. We will verify and help you reset it.",
+    "If you are the account holder, use \"Forgot password\" on the login page. If you log in to one business, ask your administrator to set a new password.",
+    "If the owner is locked out, contact support with your login email. We will verify and help you reset it.",
   ];
   const before = [
     "Open Help and look for your question.",
@@ -31,11 +36,9 @@ export default function SupportPage() {
   return (
     <>
       <PageHero
-        eyebrow="Support"
         title="Help when you need it"
-        description="This is a private system for one business, so support is direct: write or call and a person answers."
+        description="Support is direct: write or call and a person answers. You can also send us a message below."
         icon={<LifeBuoy />}
-        chips={["Email", "Phone", "WhatsApp", "Mon to Sat"]}
       />
 
       <section className="pb-16 sm:pb-20">
@@ -67,6 +70,16 @@ export default function SupportPage() {
               </div>
             );
           })}
+        </Container>
+      </section>
+
+      <section id="write" className="scroll-mt-28 pb-16 sm:pb-20">
+        <Container>
+          <div className="mx-auto max-w-2xl rounded-3xl border bg-card p-6 shadow-sm shadow-primary/5 sm:p-8">
+            <h2 className="text-xl font-semibold tracking-tight">Write to us</h2>
+            <p className="mt-1 mb-5 text-sm text-muted-foreground">Questions about the app, a custom plan or anything else. We reply by email.</p>
+            <EnquiryForm />
+          </div>
         </Container>
       </section>
 
@@ -108,10 +121,10 @@ export default function SupportPage() {
 
       <section className="pb-16 sm:pb-24">
         <Container>
-          <SectionHead eyebrow="Found a security problem?" title="Tell us privately first" description="If you notice something that looks unsafe, please email us instead of posting it publicly. We will look at it quickly." />
+          <SectionHead title="Tell us privately first" description="If you notice something that looks unsafe, please email us instead of posting it publicly. We will look at it quickly." />
           <div className="mt-8 grid gap-4 sm:grid-cols-2">
             <FeatureCard icon={<ShieldAlert />} title="Report a security issue">
-              Email {SITE.email} with the subject &quot;Security&quot;. Describe what you saw and the page it happened on.
+              Email {info.email} with the subject &quot;Security&quot;. Describe what you saw and the page it happened on.
             </FeatureCard>
             <FeatureCard icon={<MailIcon />} title="What we do next">
               We confirm we got it, fix it and tell you when it is done. Read more on the{" "}

@@ -1,12 +1,14 @@
 "use server";
 
-import { requireOwner, requireUser } from "@/lib/auth";
+import { isOwner, requireOwner, requireUser } from "@/lib/auth";
 import { audit, itemsText, snapshot } from "@/lib/audit";
 import { passwordProblem } from "@/lib/password-policy";
+import { EMAIL_RE, emailName, emailTaken, normaliseEmail } from "@/lib/login-email";
 import { hashPassword } from "@/lib/password";
 import type { ActionState } from "@/lib/action-types";
 import {
   InputError,
+  assertOwned,
   dateOf,
   decimal,
   intId,
@@ -19,7 +21,7 @@ import {
   type Tx,
 } from "@/lib/action-helpers";
 import { lineAmount } from "@/lib/money";
-import { BUSINESS_KEYS, OPTION_KIND_VALUES } from "@/lib/constants";
+import { BUSINESS_KEYS, OPTION_KIND_VALUES, SETUP_HIDDEN } from "@/lib/constants";
 
 const idOf = (fd: FormData): number | null => {
   const v = fd.get("id");
@@ -29,7 +31,7 @@ const idOf = (fd: FormData): number | null => {
 
 /** Product prices are fixed: staff entries always use the current price list. The owner may correct a rate. */
 async function fixRates(tx: Tx, lines: LineInput[], kind: "sell" | "buy", role: string): Promise<LineInput[]> {
-  if (role === "OWNER") return lines;
+  if (isOwner({ role })) return lines;
   const items = await tx.item.findMany({ where: { id: { in: lines.map((l) => l.itemId) } } });
   const price = new Map(items.map((i) => [i.id, String(kind === "sell" ? i.defaultRate : i.purchaseRate)]));
   return lines.map((l) => {
@@ -80,6 +82,7 @@ export async function saveIncoming(fd: FormData): Promise<ActionState> {
     };
     const party = await tx.party.findUnique({ where: { id: data.partyId } });
     if (!party || party.type !== "SUPPLIER") throw new InputError("Choose a supplier");
+    await assertOwned(tx, { option: [data.typeId], item: lines.map((l) => l.itemId) });
     if (id === null) {
       const row = await tx.incoming.create({ data: { ...data, createdById: user.id, lines: { create: lines } } });
       await audit(tx, {
@@ -128,6 +131,7 @@ export async function saveOutgoing(fd: FormData): Promise<ActionState> {
     };
     const party = await tx.party.findUnique({ where: { id: data.partyId } });
     if (!party || party.type !== "CLIENT") throw new InputError("Choose a client");
+    await assertOwned(tx, { option: [data.typeId], item: lines.map((l) => l.itemId) });
     if (id === null) {
       const row = await tx.outgoing.create({ data: { ...data, createdById: user.id, lines: { create: lines } } });
       await audit(tx, {
@@ -174,6 +178,7 @@ export async function saveReturn(fd: FormData): Promise<ActionState> {
     const party = await tx.party.findUnique({ where: { id: data.partyId } });
     if (direction === "FROM_CLIENT" && party?.type !== "CLIENT") throw new InputError("Choose a client");
     if (direction === "TO_SUPPLIER" && party?.type !== "SUPPLIER") throw new InputError("Choose a supplier");
+    await assertOwned(tx, { item: lines.map((l) => l.itemId) });
     if (id === null) {
       const row = await tx.returnDoc.create({ data: { ...data, createdById: user.id, lines: { create: lines } } });
       await audit(tx, {
@@ -227,6 +232,7 @@ export async function savePayment(fd: FormData): Promise<ActionState> {
     if (!party) throw new InputError("Choose a party");
     if (data.direction === "IN" && party.type !== "CLIENT") throw new InputError("Choose a client");
     if (data.direction === "OUT" && party.type !== "SUPPLIER") throw new InputError("Choose a supplier");
+    await assertOwned(tx, { option: [data.modeId, data.termId] });
     if (id === null) {
       const row = await tx.payment.create({
         data: { ...data, chequeStatus: chequeNo ? "PENDING" : "", createdById: user.id },
@@ -292,6 +298,7 @@ export async function saveExpense(fd: FormData): Promise<ActionState> {
       paidTo: str(fd, "paidTo"),
       note: str(fd, "note"),
     };
+    await assertOwned(tx, { option: [data.categoryId, data.modeId] });
     if (id === null) {
       const row = await tx.expense.create({ data: { ...data, createdById: user.id } });
       await audit(tx, { userId: user.id, action: "CREATE", entity: "expense", entityId: row.id, summary: "Added expense", after: snapshot(row) });
@@ -316,6 +323,7 @@ export async function saveStaffPayment(fd: FormData): Promise<ActionState> {
       modeId: intId(fd, "modeId"),
       note: str(fd, "note"),
     };
+    await assertOwned(tx, { staff: [data.staffId], option: [data.modeId] });
     if (id === null) {
       const row = await tx.staffPayment.create({ data: { ...data, createdById: user.id } });
       await audit(tx, { userId: user.id, action: "CREATE", entity: "staffPayment", entityId: row.id, summary: "Added staff payment", after: snapshot(row) });
@@ -344,6 +352,7 @@ export async function saveAdjustment(fd: FormData): Promise<ActionState> {
       quantity: removes ? `-${qty}` : qty,
       note: str(fd, "note"),
     };
+    await assertOwned(tx, { item: [data.itemId] });
     if (id === null) {
       const row = await tx.stockAdjustment.create({ data: { ...data, createdById: user.id } });
       await audit(tx, { userId: user.id, action: "CREATE", entity: "stockAdjustment", entityId: row.id, summary: "Added stock adjustment", after: snapshot(row) });
@@ -573,20 +582,22 @@ export async function toggleActive(entity: string, id: number): Promise<ActionSt
 
 // ---------------------------------------------------------------- users
 
-const USERNAME_RE = /^[a-z0-9._-]{3,30}$/;
-
 export async function createUser(fd: FormData): Promise<ActionState> {
   const user = await requireOwner();
   return run(async (tx) => {
-    const username = str(fd, "username", true).toLowerCase();
-    if (!USERNAME_RE.test(username)) throw new InputError("Username must be 3-30 letters, numbers, dot, dash or underscore");
+    const email = normaliseEmail(fd.get("email"));
+    if (!EMAIL_RE.test(email)) throw new InputError("Enter a valid email address");
     const name = str(fd, "name", true);
     const password = str(fd, "password", true);
-    const problem = passwordProblem(password, username);
+    const problem = passwordProblem(password, emailName(email));
     if (problem) throw new InputError(problem);
     const role = oneOf(fd, "role", ["OWNER", "STAFF"] as const, "STAFF");
-    const row = await tx.user.create({ data: { username, name, role, passwordHash: await hashPassword(password) } });
-    await audit(tx, { userId: user.id, action: "CREATE", entity: "user", entityId: row.id, summary: `Added user ${name} (${username})`, after: snapshot(row) });
+    if (await emailTaken(tx, email)) throw new InputError("This email already has a login");
+    // a login only ever opens the business it was created in
+    const row = await tx.user.create({
+      data: { username: email, email, emailVerifiedAt: new Date(), name, role, orgId: user.orgId, businessId: user.business.id, passwordHash: await hashPassword(password) },
+    });
+    await audit(tx, { userId: user.id, action: "CREATE", entity: "user", entityId: row.id, summary: `Added user ${name} (${email})`, after: snapshot({ ...row, passwordHash: undefined }) });
   });
 }
 
@@ -596,13 +607,14 @@ export async function updateUser(fd: FormData): Promise<ActionState> {
   return run(async (tx) => {
     if (id === null) throw new InputError("User not found");
     const old = await tx.user.findUnique({ where: { id } });
-    if (!old) throw new InputError("User not found");
+    // only logins of the business you are working in can be changed from here
+    if (!old || old.businessId !== me.business.id || (old.role !== "OWNER" && old.role !== "STAFF")) throw new InputError("User not found");
     const name = str(fd, "name", true);
     const role = oneOf(fd, "role", ["OWNER", "STAFF"] as const, "STAFF");
     const active = fd.get("active") === "on" || fd.get("active") === "true";
     const password = str(fd, "password");
     if (password !== null) {
-      const problem = passwordProblem(password, old.username);
+      const problem = passwordProblem(password, emailName(old.username));
       if (problem) throw new InputError(problem);
     }
     if (id === me.id && role !== "OWNER") throw new InputError("You can't remove your own owner access");
@@ -610,7 +622,7 @@ export async function updateUser(fd: FormData): Promise<ActionState> {
     const wasOwner = old.role === "OWNER" && old.active;
     const stillOwner = role === "OWNER" && active;
     if (wasOwner && !stillOwner) {
-      const others = await tx.user.count({ where: { role: "OWNER", active: true, id: { not: id } } });
+      const others = await tx.user.count({ where: { role: "OWNER", active: true, businessId: me.business.id, id: { not: id } } });
       if (others === 0) throw new InputError("There must always be at least one active owner");
     }
     const data: { name: string; role: string; active: boolean; passwordHash?: string } = { name, role, active };
@@ -631,6 +643,16 @@ export async function updateUser(fd: FormData): Promise<ActionState> {
 
 // ---------------------------------------------------------------- business settings
 
+/** Puts away the dashboard's Get started checklist for this business. */
+export async function hideSetupChecklist(): Promise<ActionState> {
+  const user = await requireOwner();
+  return run(async (tx) => {
+    if (await tx.setting.findFirst({ where: { key: SETUP_HIDDEN } })) return;
+    await tx.setting.create({ data: { key: SETUP_HIDDEN, value: "1" } });
+    await audit(tx, { userId: user.id, action: "UPDATE", entity: "setting", summary: "Hid the Get started checklist" });
+  });
+}
+
 export async function saveBusinessSettings(fd: FormData): Promise<ActionState> {
   const user = await requireOwner();
   return run(async (tx) => {
@@ -640,15 +662,25 @@ export async function saveBusinessSettings(fd: FormData): Promise<ActionState> {
       if (v.length > 600) throw new InputError("Too long");
       values[key] = v;
     }
+    const trips = fd.get("trips") === "on";
+    if (trips !== user.business.trips) {
+      await tx.business.update({ where: { id: user.business.id }, data: { trips } });
+      // trips need places to pick from: give a business that never had any a starting list
+      if (trips && (await tx.option.count({ where: { kind: "PLACE" } })) === 0) {
+        await tx.option.createMany({ data: ["Main godown", "Customer site"].map((name, i) => ({ kind: "PLACE", name, sortOrder: i + 1 })) });
+      }
+    }
     const before = await tx.setting.findMany();
     for (const [key, value] of Object.entries(values)) {
-      await tx.setting.upsert({ where: { key }, update: { value }, create: { key, value } });
+      const existing = await tx.setting.findFirst({ where: { key } });
+      if (existing) await tx.setting.update({ where: { id: existing.id }, data: { value } });
+      else await tx.setting.create({ data: { key, value } });
     }
     await audit(tx, {
       userId: user.id,
       action: "UPDATE",
       entity: "setting",
-      summary: "Edited business details",
+      summary: trips !== user.business.trips ? `Edited business details and turned trips ${trips ? "on" : "off"}` : "Edited business details",
       before: JSON.stringify(Object.fromEntries(before.map((b) => [b.key, b.value]))),
       after: JSON.stringify(values),
     });

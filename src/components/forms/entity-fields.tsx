@@ -30,8 +30,10 @@ export function IncomingFields({
   types,
   items,
   places,
+  trips = true,
   row,
 }: {
+  trips?: boolean;
   places: Opt[];
   today: string;
   parties: PartyOpt[];
@@ -60,7 +62,7 @@ export function IncomingFields({
       <Field label="Supplier" required full hint="Add suppliers in Settings" htmlFor="f-partyId">
         <FancySelect name="partyId" options={partyOpts(parties)} defaultValue={row ? String(row.partyId) : ""} placeholder="Choose supplier…" required />
       </Field>
-      <TripFields places={places} row={row} defaultTo="Surat" />
+      {trips && <TripFields places={places} row={row} defaultTo="Surat" />}
       <LineItems items={items} initial={row ? toLineInit(row.lines) : undefined} withFreight defaultFreight={row ? s(row.freight).replace(/^0$/, "") : ""} />
       <TextField name="billNo" label="Bill no." defaultValue={row?.billNo} />
       <TextAreaField name="note" label="Note" defaultValue={row?.note} />
@@ -76,8 +78,10 @@ export function OutgoingFields({
   types,
   items,
   places,
+  trips = true,
   row,
 }: {
+  trips?: boolean;
   places: Opt[];
   today: string;
   parties: PartyOpt[];
@@ -106,10 +110,10 @@ export function OutgoingFields({
       <Field label="Client" required full htmlFor="f-partyId">
         <FancySelect name="partyId" options={partyOpts(parties)} defaultValue={row ? String(row.partyId) : ""} placeholder="Choose client…" required />
       </Field>
-      <TripFields places={places} row={row} defaultFrom="Surat" />
+      {trips && <TripFields places={places} row={row} defaultFrom="Surat" />}
       <LineItems items={items} initial={row ? toLineInit(row.lines) : undefined} prefillRate checkStock />
       <TextField name="challanNo" label="Challan / invoice no." defaultValue={row?.challanNo} />
-      <Field label="Delivery status" htmlFor="f-status">
+      <Field label="Order status" htmlFor="f-status">
         <FancySelect
           name="status"
           defaultValue={row?.status ?? "DELIVERED"}

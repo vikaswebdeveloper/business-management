@@ -30,6 +30,7 @@ export async function GET(req: NextRequest, ctx: RouteContext<"/export/[kind]">)
   if (!user) return new Response("Please log in", { status: 401 });
   const { kind } = await ctx.params;
   if (!KINDS.includes(kind)) return new Response("Not found", { status: 404 });
+  if (!user.business) return new Response("Choose a business first", { status: 403 });
   if (!isOwner(user) && !STAFF_ALLOWED.includes(kind)) return new Response("Not allowed", { status: 403 });
 
   const sp: SP = {};
@@ -63,7 +64,7 @@ export async function GET(req: NextRequest, ctx: RouteContext<"/export/[kind]">)
           { header: "Freight", type: "money", total: true },
           { header: "Entered by" },
           { header: "Note", width: 30 },
-          { header: "Truck" },
+          { header: "Vehicle" },
           { header: "Driver" },
           { header: "From" },
           { header: "To" },
@@ -97,7 +98,7 @@ export async function GET(req: NextRequest, ctx: RouteContext<"/export/[kind]">)
       });
       addSheet(
         wb,
-        "Deliveries",
+        "Sales",
         [
           { header: "Date", type: "date" },
           { header: "Challan no." },
@@ -109,13 +110,13 @@ export async function GET(req: NextRequest, ctx: RouteContext<"/export/[kind]">)
           { header: "Amount", type: "money", total: true },
           { header: "Entered by" },
           { header: "Note", width: 30 },
-          { header: "Truck" },
+          { header: "Vehicle" },
           { header: "Driver" },
           { header: "From" },
           { header: "To" },
         ],
         rows.map((r): Cell[] => [r.date, r.challanNo, r.party.name, r.party.city, itemsText(r.lines), r.type?.name, r.status === "PENDING" ? "Pending" : "Delivered", num(r.amount), r.createdBy?.name, r.note, r.truckNo, r.driverName, r.fromPlace, r.toPlace]),
-        { title: `Deliveries ${fmtDate(range.from)} to ${fmtDate(range.to)}` },
+        { title: `Sales ${fmtDate(range.from)} to ${fmtDate(range.to)}` },
       );
       addSheet(
         wb,
@@ -324,11 +325,12 @@ export async function GET(req: NextRequest, ctx: RouteContext<"/export/[kind]">)
         [
           { header: "Month" },
           { header: "Sales", type: "money", total: true },
-          { header: "Purchases", type: "money", total: true },
-          { header: "Expenses + staff", type: "money", total: true },
+          { header: "Cost of goods sold", type: "money", total: true },
+          { header: "Other costs", type: "money", total: true },
           { header: "Net profit", type: "money", total: true },
+          { header: "Purchases (for information)", type: "money", total: true },
         ],
-        monthly.map((m): Cell[] => [m.month, m.sales, m.purchases, m.expenses, m.profit]),
+        monthly.map((m): Cell[] => [m.month, m.sales, m.cogs, m.expenses, m.profit, m.purchases]),
         { title: `Profit & Loss ${fmtDate(range.from)} to ${fmtDate(range.to)}` },
       );
       addSheet(
@@ -336,12 +338,15 @@ export async function GET(req: NextRequest, ctx: RouteContext<"/export/[kind]">)
         "Summary",
         [{ header: "Item", width: 34 }, { header: "Amount", type: "money" }],
         [
-          ["Sales", summary.sales],
-          ["Less: purchases + freight", summary.purchases],
+          ["Sales", summary.grossSales],
+          ["Less: returns from clients", summary.salesReturns],
+          ["Net sales", summary.sales],
+          ["Less: cost of goods sold", summary.cogs],
           ["Gross profit", summary.grossProfit],
+          ["Less: freight on purchases", summary.freight],
+          ["Less: damaged or missing stock (net)", summary.stockLoss],
           ...cats.map((c): Cell[] => [`Less: ${c.name}`, c.value]),
-          ["Less: expenses", summary.expenses],
-          ["Less: staff", summary.staff],
+          ["Less: staff salaries and wages", summary.staff],
           ["Net profit", summary.netProfit],
         ],
       );

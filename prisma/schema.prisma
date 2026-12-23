@@ -9,12 +9,13 @@ datasource db {
 
 // kind: PLACE | UNIT | INCOMING_TYPE | OUTGOING_TYPE | EXPENSE_CATEGORY | PAYMENT_MODE | PAYMENT_TERM | STATE
 model Option {
-  id        Int      @id @default(autoincrement())
-  kind      String
-  name      String
-  active    Boolean  @default(true)
-  sortOrder Int      @default(0)
-  createdAt DateTime @default(now())
+  id         Int      @id @default(autoincrement())
+  businessId Int      @default(0)
+  kind       String
+  name       String
+  active     Boolean  @default(true)
+  sortOrder  Int      @default(0)
+  createdAt  DateTime @default(now())
 
   incomingTypes    Incoming[]     @relation("IncomingType")
   outgoingTypes    Outgoing[]     @relation("OutgoingType")
@@ -24,12 +25,16 @@ model Option {
   paymentTerm      Payment[]      @relation("PaymentTerm")
   staffPaymentMode StaffPayment[] @relation("StaffPaymentMode")
 
-  @@unique([kind, name])
+  business Business @relation(fields: [businessId], references: [id])
+
+  @@unique([businessId, kind, name])
+  @@index([businessId])
 }
 
 model Item {
   id            Int      @id @default(autoincrement())
-  name          String   @unique
+  businessId    Int      @default(0)
+  name          String
   unit          String   @default("Pcs")
   defaultRate   Decimal  @default(0) // fixed selling rate
   purchaseRate  Decimal  @default(0) // fixed purchase rate
@@ -41,11 +46,17 @@ model Item {
   outgoingLines    OutgoingLine[]
   returnLines      ReturnLine[]
   stockAdjustments StockAdjustment[]
+
+  business Business @relation(fields: [businessId], references: [id])
+
+  @@unique([businessId, name])
+  @@index([businessId])
 }
 
 // type: SUPPLIER | CLIENT
 model Party {
   id             Int      @id @default(autoincrement())
+  businessId     Int      @default(0)
   type           String
   name           String
   phone          String?
@@ -62,12 +73,16 @@ model Party {
   payments Payment[]
   returns  ReturnDoc[]
 
+  business Business @relation(fields: [businessId], references: [id])
+
   @@index([type])
+  @@index([businessId])
 }
 
 // wageType: MONTHLY | DAILY
 model Staff {
   id         Int      @id @default(autoincrement())
+  businessId Int      @default(0)
   name       String
   phone      String?
   role       String?
@@ -78,10 +93,15 @@ model Staff {
   createdAt  DateTime @default(now())
 
   payments StaffPayment[]
+
+  business Business @relation(fields: [businessId], references: [id])
+
+  @@index([businessId])
 }
 
 model Incoming {
   id          Int      @id @default(autoincrement())
+  businessId  Int      @default(0)
   date        DateTime
   partyId     Int
   typeId      Int?
@@ -101,8 +121,11 @@ model Incoming {
   createdBy User?          @relation("IncomingCreatedBy", fields: [createdById], references: [id])
   lines     IncomingLine[]
 
+  business Business @relation(fields: [businessId], references: [id])
+
   @@index([date])
   @@index([partyId])
+  @@index([businessId])
 }
 
 model IncomingLine {
@@ -123,6 +146,7 @@ model IncomingLine {
 // status PENDING | DELIVERED
 model Outgoing {
   id          Int      @id @default(autoincrement())
+  businessId  Int      @default(0)
   date        DateTime
   partyId     Int
   typeId      Int?
@@ -142,8 +166,11 @@ model Outgoing {
   createdBy User?          @relation("OutgoingCreatedBy", fields: [createdById], references: [id])
   lines     OutgoingLine[]
 
+  business Business @relation(fields: [businessId], references: [id])
+
   @@index([date])
   @@index([partyId])
+  @@index([businessId])
 }
 
 model OutgoingLine {
@@ -164,6 +191,7 @@ model OutgoingLine {
 // direction IN | OUT ; chequeStatus "" | PENDING | CLEARED | BOUNCED
 model Payment {
   id           Int       @id @default(autoincrement())
+  businessId   Int       @default(0)
   date         DateTime
   direction    String
   partyId      Int
@@ -184,12 +212,16 @@ model Payment {
   term      Option? @relation("PaymentTerm", fields: [termId], references: [id])
   createdBy User?   @relation("PaymentCreatedBy", fields: [createdById], references: [id])
 
+  business Business @relation(fields: [businessId], references: [id])
+
   @@index([date])
   @@index([chequeStatus])
+  @@index([businessId])
 }
 
 model Expense {
   id          Int      @id @default(autoincrement())
+  businessId  Int      @default(0)
   date        DateTime
   categoryId  Int
   amount      Decimal
@@ -203,12 +235,16 @@ model Expense {
   mode      Option? @relation("ExpenseMode", fields: [modeId], references: [id])
   createdBy User?   @relation("ExpenseCreatedBy", fields: [createdById], references: [id])
 
+  business Business @relation(fields: [businessId], references: [id])
+
   @@index([date])
+  @@index([businessId])
 }
 
 // kind: SALARY | WAGE | ADVANCE | BONUS
 model StaffPayment {
   id          Int      @id @default(autoincrement())
+  businessId  Int      @default(0)
   date        DateTime
   staffId     Int
   kind        String   @default("SALARY")
@@ -222,20 +258,32 @@ model StaffPayment {
   mode      Option? @relation("StaffPaymentMode", fields: [modeId], references: [id])
   createdBy User?   @relation("StaffPaymentCreatedBy", fields: [createdById], references: [id])
 
+  business Business @relation(fields: [businessId], references: [id])
+
   @@index([date])
+  @@index([businessId])
 }
 
-// role: OWNER | STAFF
+// role: PLATFORM (runs the whole service) | ADMIN (the customer, can open every business of the organisation)
+//       | OWNER (full access inside one business) | STAFF (adds entries inside one business)
 model User {
-  id           Int      @id @default(autoincrement())
-  username     String   @unique
-  name         String
-  passwordHash String
-  role         String   @default("STAFF")
-  active       Boolean  @default(true)
-  createdAt    DateTime @default(now())
+  id              Int       @id @default(autoincrement())
+  username        String    @unique
+  name            String
+  passwordHash    String
+  role            String    @default("STAFF")
+  active          Boolean   @default(true)
+  orgId           Int?
+  businessId      Int?
+  email           String?   @unique
+  emailVerifiedAt DateTime?
+  phone           String?
+  createdAt       DateTime  @default(now())
 
   sessions      Session[]
+  emailTokens   EmailToken[]
+  org           Organization?     @relation(fields: [orgId], references: [id])
+  business      Business?         @relation("BusinessUsers", fields: [businessId], references: [id])
   audits        AuditLog[]
   incoming      Incoming[]        @relation("IncomingCreatedBy")
   outgoing      Outgoing[]        @relation("OutgoingCreatedBy")
@@ -248,10 +296,11 @@ model User {
 
 // id = SHA-256 of the random token in the cookie
 model Session {
-  id        String   @id
-  userId    Int
-  expiresAt DateTime
-  createdAt DateTime @default(now())
+  id         String   @id
+  userId     Int
+  expiresAt  DateTime
+  businessId Int? // the business an ADMIN is currently working in
+  createdAt  DateTime @default(now())
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
@@ -260,31 +309,42 @@ model Session {
 
 // action: CREATE | UPDATE | DELETE | ACTIVATE | DEACTIVATE | LOGIN | PASSWORD
 model AuditLog {
-  id       Int      @id @default(autoincrement())
-  at       DateTime @default(now())
-  userId   Int?
-  action   String
-  entity   String
-  entityId Int?
-  summary  String?
-  before   String?
-  after    String?
+  id         Int      @id @default(autoincrement())
+  businessId Int?
+  at         DateTime @default(now())
+  userId     Int?
+  action     String
+  entity     String
+  entityId   Int?
+  summary    String?
+  before     String?
+  after      String?
 
   user User? @relation(fields: [userId], references: [id])
 
+  business Business? @relation(fields: [businessId], references: [id])
+
   @@index([at])
   @@index([entity, entityId])
+  @@index([businessId])
 }
 
 // business details: businessName, address, phone, email, gstin, invoiceFooter, whatsappTemplate
 model Setting {
-  key   String @id
-  value String
+  id         Int      @id @default(autoincrement())
+  businessId Int      @default(0)
+  key        String
+  value      String
+  business   Business @relation(fields: [businessId], references: [id])
+
+  @@unique([businessId, key])
+  @@index([businessId])
 }
 
 // FROM_CLIENT | TO_SUPPLIER
 model ReturnDoc {
   id          Int      @id @default(autoincrement())
+  businessId  Int      @default(0)
   date        DateTime
   direction   String
   partyId     Int
@@ -299,8 +359,11 @@ model ReturnDoc {
   createdBy User?        @relation("ReturnCreatedBy", fields: [createdById], references: [id])
   lines     ReturnLine[]
 
+  business Business @relation(fields: [businessId], references: [id])
+
   @@index([date])
   @@index([partyId])
+  @@index([businessId])
 }
 
 model ReturnLine {
@@ -321,6 +384,7 @@ model ReturnLine {
 // quantity signed. reason DAMAGE | SHORTAGE | EXCESS | CORRECTION
 model StockAdjustment {
   id          Int      @id @default(autoincrement())
+  businessId  Int      @default(0)
   date        DateTime
   itemId      Int
   quantity    Decimal
@@ -332,8 +396,11 @@ model StockAdjustment {
   item      Item  @relation(fields: [itemId], references: [id])
   createdBy User? @relation("AdjustmentCreatedBy", fields: [createdById], references: [id])
 
+  business Business @relation(fields: [businessId], references: [id])
+
   @@index([date])
   @@index([itemId])
+  @@index([businessId])
 }
 
 // Login throttling that works across servers. key = "u:<username>" or "ip:<address>"
@@ -342,4 +409,137 @@ model LoginAttempt {
   count       Int       @default(0)
   lockedUntil DateTime?
   updatedAt   DateTime  @updatedAt
+}
+
+// A customer who bought a plan. Holds one or more businesses.
+model Organization {
+  id            Int       @id @default(autoincrement())
+  name          String
+  businessLimit Int       @default(1)
+  active        Boolean   @default(true)
+  planCode      String?
+  paidUntil     DateTime?
+  internalNote  String?
+  createdAt     DateTime  @default(now())
+
+  businesses Business[]
+  users      User[]
+  orders     PlanOrder[]
+}
+
+// One business with its own data and its own logins. type: TRANSPORT | SHOP
+model Business {
+  id        Int      @id @default(autoincrement())
+  orgId     Int
+  name      String
+  // GENERAL | SHOP | TRANSPORT: only decides the starting lists
+  type      String   @default("GENERAL")
+  // record vehicle, driver and route on purchases and sales
+  trips     Boolean  @default(false)
+  active    Boolean  @default(true)
+  createdAt DateTime @default(now())
+
+  org   Organization @relation(fields: [orgId], references: [id])
+  users User[]       @relation("BusinessUsers")
+
+  options          Option[]
+  items            Item[]
+  parties          Party[]
+  staff            Staff[]
+  incoming         Incoming[]
+  outgoing         Outgoing[]
+  payments         Payment[]
+  expenses         Expense[]
+  staffPayments    StaffPayment[]
+  returns          ReturnDoc[]
+  stockAdjustments StockAdjustment[]
+  audits           AuditLog[]
+  settings         Setting[]
+
+  @@index([orgId])
+}
+
+// One-time links sent by email. Only the SHA-256 of the token is stored. kind: VERIFY | RESET
+model EmailToken {
+  id        Int       @id @default(autoincrement())
+  userId    Int
+  kind      String
+  tokenHash String    @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, kind])
+}
+
+// Copy of outgoing mail, written only when EMAIL_MODE=outbox (tests and local trials)
+// Every email the service sends: who, what kind and whether it went out. Never the body, which can hold
+// one-time links. The platform owner sees this list.
+model EmailLog {
+  id        Int      @id @default(autoincrement())
+  toAddress String
+  subject   String
+  // VERIFY | RESET | EXISTS | ENQUIRY
+  kind      String
+  // SENT | FAILED | NOT_SENT (no email service set up)
+  status    String
+  createdAt DateTime @default(now())
+
+  @@index([toAddress])
+  @@index([createdAt])
+}
+
+model EmailOutbox {
+  id        Int      @id @default(autoincrement())
+  toAddress String
+  subject   String
+  body      String
+  createdAt DateTime @default(now())
+
+  @@index([toAddress])
+}
+
+// One purchase of a plan through Razorpay. status: CREATED | PAID. Amount is in paise and is always set by the server.
+model PlanOrder {
+  id                Int       @id @default(autoincrement())
+  orgId             Int
+  planCode          String
+  amountPaise       Int
+  status            String    @default("CREATED")
+  razorpayOrderId   String    @unique
+  razorpayPaymentId String?
+  periodStart       DateTime?
+  periodEnd         DateTime?
+  createdAt         DateTime  @default(now())
+  paidAt            DateTime?
+
+  org Organization @relation(fields: [orgId], references: [id])
+
+  @@index([orgId, createdAt])
+}
+
+// A message sent from the public Support page. topic: SUPPORT | CUSTOM_PLAN | OTHER. status: OPEN | DONE
+model Enquiry {
+  id        Int       @id @default(autoincrement())
+  name      String
+  email     String
+  phone     String?
+  topic     String    @default("SUPPORT")
+  message   String
+  status    String    @default("OPEN")
+  note      String?
+  createdAt DateTime  @default(now())
+  handledAt DateTime?
+
+  @@index([status, createdAt])
+}
+
+// Settings of the whole website, set by the platform owner (contact details, about text, sign-ups ...).
+// One row per key. See src/lib/site-settings.ts for the keys and their defaults.
+model SiteSetting {
+  key       String   @id
+  value     String
+  updatedAt DateTime @updatedAt
 }

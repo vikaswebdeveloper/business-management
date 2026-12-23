@@ -2,11 +2,15 @@ import Link from "next/link";
 import type { Metadata } from "next";
 import { LegalLayout, LegalSection, PageHero } from "@/components/site/blocks";
 import { SITE } from "@/lib/site";
+import { getSiteInfo } from "@/lib/site-settings";
 
-export const metadata: Metadata = {
-  title: "Terms & legal",
-  description: `The terms for using ${SITE.name}, and important legal notices.`,
-};
+export async function generateMetadata(): Promise<Metadata> {
+  const info = await getSiteInfo();
+  return {
+    title: "Terms & legal",
+    description: `The terms for using ${info.name}, and important legal notices.`,
+  };
+}
 
 const SECTIONS = [
   { n: 1, title: "Using the service" },
@@ -17,16 +21,22 @@ const SECTIONS = [
   { n: 6, title: "Intellectual property" },
   { n: 7, title: "Limit of liability" },
   { n: 8, title: "Governing law" },
-  { n: 9, title: "Changes and support" },
+  { n: 9, title: "Plans, payments and renewal" },
+  { n: 10, title: "Changes and support" },
 ];
 
-export default function LegalPage() {
+export default async function LegalPage() {
+  const info = await getSiteInfo();
   return (
     <>
-      <PageHero eyebrow="Legal" title="Terms of use and legal notices" description={`Last updated ${SITE.updated}. By logging in to ${SITE.name} you agree to these terms.`} />
+      <PageHero title="Terms of use and legal notices" description={`Last updated ${SITE.updated}. By logging in to ${info.name} you agree to these terms.`} />
       <LegalLayout sections={SECTIONS}>
         <LegalSection n={1} title="Using the service">
-          <p>{SITE.name} is for managing the records of a business. You agree to use it lawfully and not to:</p>
+          <p data-legal-entity>
+            {info.name} is provided by {info.legalName || info.name}
+            {info.gstin ? ` (GSTIN ${info.gstin})` : ""}, {info.address || info.location}.
+          </p>
+          <p>{info.name} is for managing the records of a business. You agree to use it lawfully and not to:</p>
           <ul>
             <li>try to access accounts, data or features you are not allowed to use;</li>
             <li>probe, scan or test the security of the service without written permission;</li>
@@ -37,7 +47,7 @@ export default function LegalPage() {
 
         <LegalSection n={2} title="Accounts and security">
           <p>
-            Logins are created by the owner. Keep your password private, use a strong one and tell the owner at once if you think someone else knows it. You are responsible for what is done with your login. We may block access that looks unsafe.
+            Each person logs in with their own email. Logins for a business are created by the administrator or its owner. Keep your password private, use a strong one and tell the owner at once if you think someone else knows it. You are responsible for what is done with your login. We may block access that looks unsafe.
           </p>
         </LegalSection>
 
@@ -71,7 +81,17 @@ export default function LegalPage() {
           <p>These terms are governed by the laws of India. Courts at Surat, Gujarat have jurisdiction, unless the law says otherwise.</p>
         </LegalSection>
 
-        <LegalSection n={9} title="Changes and support">
+        <LegalSection n={9} title="Plans, payments and renewal">
+          <ul>
+            <li>Plans are paid in advance, monthly or yearly, at the prices on the <Link className="font-medium text-primary hover:underline" href="/pricing">pricing page</Link>, through Razorpay.</li>
+            <li>After your first purchase you renew the same pack. Time you buy is added after your current plan ends. To change to a bigger or smaller pack, contact support and we will change it for you.</li>
+            <li>Plans do not renew automatically. Nothing is charged unless you choose to pay.</li>
+            <li>When a plan ends you can view your records for 7 days; after that logins close until you renew. Your records are not deleted.</li>
+            <li>If you were charged twice or by mistake, contact support with the payment details and we will look into it.</li>
+          </ul>
+        </LegalSection>
+
+        <LegalSection n={10} title="Changes and support">
           <p>
             We may update these terms and will change the date above. Continuing to use the service after a change means you accept it. Questions? See our <Link className="font-medium text-primary hover:underline" href="/privacy">privacy policy</Link> or{" "}
             <Link className="font-medium text-primary hover:underline" href="/support">get support</Link>.

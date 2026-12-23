@@ -4,7 +4,7 @@ import { Input } from "@/components/ui/input";
 
 type Place = { id: number; name: string };
 
-/** Which truck was on duty, who drove it, and the route. Plain fields, no separate truck list. */
+/** The vehicle, its driver and the route of a purchase or sale. Plain fields, no separate vehicle list. */
 export function TripFields({
   places,
   row,
@@ -19,11 +19,11 @@ export function TripFields({
   const placeOpts = places.map((p) => ({ value: p.name, label: p.name }));
   return (
     <>
-      <Field label="Truck number" htmlFor="f-truckNo">
+      <Field label="Vehicle number" htmlFor="f-truckNo">
         <Input id="f-truckNo" name="truckNo" defaultValue={row?.truckNo ?? ""} placeholder="GJ-05-AB-1234" autoComplete="off" className="uppercase" />
       </Field>
       <Field label="Driver name" htmlFor="f-driverName">
-        <Input id="f-driverName" name="driverName" defaultValue={row?.driverName ?? ""} placeholder="Driver on this trip" autoComplete="off" />
+        <Input id="f-driverName" name="driverName" defaultValue={row?.driverName ?? ""} placeholder="Who drove" autoComplete="off" />
       </Field>
       <Field label="From" htmlFor="f-fromPlace">
         <FancySelect name="fromPlace" options={[{ value: "", label: "-" }, ...placeOpts]} defaultValue={row ? (row.fromPlace ?? "") : (defaultFrom ?? "")} placeholder="From place…" />

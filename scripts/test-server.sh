@@ -8,4 +8,4 @@ export DATABASE_URL="$TEST_DATABASE_URL"
 export DIRECT_URL="${TEST_DIRECT_URL:-$TEST_DATABASE_URL}"
 npx prisma migrate deploy
 CONFIRM_SEED=yes npx tsx prisma/seed.ts
-INSECURE_COOKIES=1 exec npx next start -p 3200
+RAZORPAY_KEY_ID=rzp_test_mock RAZORPAY_KEY_SECRET=mock_secret_for_tests RAZORPAY_WEBHOOK_SECRET=mock_webhook_secret RAZORPAY_API_BASE=http://localhost:3201 EMAIL_MODE=outbox APP_URL=http://localhost:3200 INSECURE_COOKIES=1 exec npx next start -p 3200

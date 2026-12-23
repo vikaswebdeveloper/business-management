@@ -5,7 +5,7 @@ import { db } from "@/lib/db";
 import { requireOwner } from "@/lib/auth";
 import { requestRange } from "@/lib/request";
 import { staffPaymentWhere } from "@/lib/filters";
-import { pageInfo } from "@/lib/paginate";
+import { pagedRows } from "@/lib/paged";
 import { getOptions, num } from "@/lib/queries";
 import { fmtDate, toISODate } from "@/lib/dates";
 import { money } from "@/lib/money";
@@ -43,19 +43,18 @@ async function Content({ searchParams }: { searchParams: Promise<Record<string, 
   const { sp, range, today } = await requestRange(searchParams);
   await requireOwner();
   const where = staffPaymentWhere(sp, range);
-  const total = await db.staffPayment.count({ where });
-  const info = pageInfo(total, sp);
   const editPay = typeof sp.edit === "string" ? Number.parseInt(sp.edit, 10) : NaN;
   const editStaff = typeof sp.editStaff === "string" ? Number.parseInt(sp.editStaff, 10) : NaN;
 
-  const [rows, all, staff, paidBy, modes, editPayRow, editStaffRow] = await Promise.all([
-    db.staffPayment.findMany({
-      where,
-      orderBy: [{ date: "desc" }, { id: "desc" }],
-      skip: info.skip,
-      take: info.take,
-      include: { staff: true, mode: true },
-    }),
+  const [paged, all, staff, paidBy, modes, editPayRow, editStaffRow] = await Promise.all([
+    pagedRows(sp, () => db.staffPayment.count({ where }), (skip, take) =>
+      db.staffPayment.findMany({
+        where,
+        orderBy: [{ date: "desc" }, { id: "desc" }],
+        skip,
+        take,
+        include: { staff: true, mode: true },
+      })),
     db.staffPayment.findMany({ where, select: { staffId: true, kind: true, amount: true, staff: { select: { name: true } } } }),
     db.staff.findMany({ orderBy: { name: "asc" } }),
     db.staffPayment.groupBy({ by: ["staffId"], where: { date: { gte: range.from, lte: range.to } }, _sum: { amount: true } }),
@@ -63,6 +62,7 @@ async function Content({ searchParams }: { searchParams: Promise<Record<string, 
     Number.isFinite(editPay) ? db.staffPayment.findUnique({ where: { id: editPay } }) : Promise.resolve(null),
     Number.isFinite(editStaff) ? db.staff.findUnique({ where: { id: editStaff } }) : Promise.resolve(null),
   ]);
+  const { rows, info } = paged;
 
   const active = staff.filter((s) => s.active);
   const monthly = active.reduce((s, x) => s + (x.wageType === "DAILY" ? num(x.wageAmount) * 26 : num(x.wageAmount)), 0);

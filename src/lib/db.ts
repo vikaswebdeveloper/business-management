@@ -1,13 +1,10 @@
 import "server-only";
-import { PrismaPg } from "@prisma/adapter-pg";
-import { PrismaClient } from "@/generated/prisma/client";
+import { rawDb } from "@/lib/db-raw";
+import { scopeTo } from "@/lib/tenant";
+import { activeBusinessId, activeCanWrite } from "@/lib/active-business";
 
-function create() {
-  const adapter = new PrismaPg({ connectionString: process.env.DATABASE_URL });
-  return new PrismaClient({ adapter });
-}
-
-const g = globalThis as unknown as { __prisma?: ReturnType<typeof create> };
-
-export const db = g.__prisma ?? create();
-if (process.env.NODE_ENV !== "production") g.__prisma = db;
+/**
+ * The client for all business data (items, parties, entries, payments ...). Every query is limited to the business the
+ * logged-in person is working in; see src/lib/tenant.ts. For users, sessions and organisations use `rawDb`.
+ */
+export const db = scopeTo(rawDb, activeBusinessId, activeCanWrite);

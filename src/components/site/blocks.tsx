@@ -7,30 +7,18 @@ export function Container({ children, className }: { children: React.ReactNode; 
   return <div className={cn("mx-auto w-full max-w-6xl px-4 sm:px-6", className)}>{children}</div>;
 }
 
-export function Eyebrow({ children }: { children: React.ReactNode }) {
-  return (
-    <span className="inline-flex items-center gap-2 rounded-full border border-primary/20 bg-primary/8 px-3 py-1 text-xs font-medium text-primary">
-      <span className="size-1.5 rounded-full bg-brand" />
-      {children}
-    </span>
-  );
-}
-
 export function SectionHead({
-  eyebrow,
   title,
   description,
   center = true,
 }: {
-  eyebrow?: string;
   title: React.ReactNode;
   description?: string;
   center?: boolean;
 }) {
   return (
     <div className={cn("max-w-2xl", center && "mx-auto text-center")}>
-      {eyebrow && <Eyebrow>{eyebrow}</Eyebrow>}
-      <h2 className="mt-3 text-2xl font-semibold tracking-tight sm:text-3xl">{title}</h2>
+      <h2 className="text-2xl font-semibold tracking-tight sm:text-3xl">{title}</h2>
       {description && <p className="mt-3 text-[15px] leading-relaxed text-muted-foreground">{description}</p>}
     </div>
   );
@@ -49,34 +37,20 @@ export function FeatureCard({ icon, title, children }: { icon: React.ReactNode; 
 
 /** Header of inner pages (Features, Help, About ...). The background behind it is the same on every page. */
 export function PageHero({
-  eyebrow,
   title,
   description,
   icon,
-  chips,
 }: {
-  eyebrow: string;
   title: React.ReactNode;
   description?: string;
   icon?: React.ReactNode;
-  chips?: string[];
 }) {
   return (
     <section className="relative">
       <Container className="relative grid items-center gap-10 pt-28 pb-12 sm:pt-32 sm:pb-16 lg:grid-cols-[minmax(0,1fr)_auto]">
         <div>
-          <Eyebrow>{eyebrow}</Eyebrow>
-          <h1 className="mt-4 max-w-3xl text-3xl font-semibold tracking-tight sm:text-4xl">{title}</h1>
+          <h1 className="max-w-3xl text-3xl font-semibold tracking-tight sm:text-4xl">{title}</h1>
           {description && <p className="mt-4 max-w-2xl text-base leading-relaxed text-muted-foreground">{description}</p>}
-          {chips && (
-            <ul className="mt-6 flex flex-wrap gap-2">
-              {chips.map((c) => (
-                <li key={c} className="rounded-full border bg-card/80 px-3 py-1 text-xs font-medium text-muted-foreground">
-                  {c}
-                </li>
-              ))}
-            </ul>
-          )}
         </div>
         {icon && (
           <div aria-hidden className="relative mr-6 hidden size-44 shrink-0 lg:block">
@@ -95,8 +69,8 @@ export function PageHero({
 }
 
 export function CtaBand({
-  title = "Ready to simplify your accounts?",
-  text = "Log in and enter today's first trip. Everything else is calculated for you.",
+  title = "Ready to simplify your business?",
+  text = "Create your account, add your products and record today's first sale. Everything else is calculated for you.",
 }: {
   title?: string;
   text?: string;
@@ -110,11 +84,11 @@ export function CtaBand({
           <h2 className="relative text-2xl font-semibold tracking-tight sm:text-3xl">{title}</h2>
           <p className="relative mx-auto mt-3 max-w-xl text-[15px] text-white/85">{text}</p>
           <div className="relative mt-7 flex flex-wrap justify-center gap-3">
-            <Link href="/login" className={cn(buttonVariants({ variant: "secondary", size: "lg" }), "bg-white text-indigo-700 hover:bg-white/90")}>
-              Log in <ArrowRight className="size-4" />
+            <Link href="/pricing" className={cn(buttonVariants({ variant: "secondary", size: "lg" }), "bg-white text-indigo-700 hover:bg-white/90")}>
+              See plans and prices <ArrowRight className="size-4" />
             </Link>
-            <Link href="/support" className={cn(buttonVariants({ variant: "outline", size: "lg" }), "border-white/40 bg-transparent text-white hover:bg-white/10 hover:text-white")}>
-              Get support
+            <Link href="/login" className={cn(buttonVariants({ variant: "outline", size: "lg" }), "border-white/40 bg-transparent text-white hover:bg-white/10 hover:text-white")}>
+              Log in
             </Link>
           </div>
         </div>
@@ -151,5 +125,24 @@ export function LegalLayout({ sections, children }: { sections: { n: number; tit
       </aside>
       <div className="grid max-w-3xl gap-9">{children}</div>
     </Container>
+  );
+}
+
+/** Questions and answers that open on click (no script needed). */
+export function Faq({ items }: { items: { q: string; a: React.ReactNode }[] }) {
+  return (
+    <div className="mx-auto grid max-w-3xl gap-3" data-faq>
+      {items.map((it) => (
+        <details key={it.q} className="group rounded-2xl border bg-card shadow-xs transition-shadow open:shadow-md">
+          <summary className="flex list-none items-center justify-between gap-4 px-5 py-4 text-[15px] font-medium [&::-webkit-details-marker]:hidden">
+            {it.q}
+            <span aria-hidden className="grid size-7 shrink-0 place-items-center rounded-full bg-primary/10 text-primary transition-transform group-open:rotate-45">
+              +
+            </span>
+          </summary>
+          <div className="px-5 pb-5 text-sm leading-relaxed text-muted-foreground">{it.a}</div>
+        </details>
+      ))}
+    </div>
   );
 }

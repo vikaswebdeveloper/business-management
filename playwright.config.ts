@@ -12,12 +12,15 @@ export default defineConfig({
   timeout: 60_000,
   expect: { timeout: 10_000 },
   use: { baseURL: `http://localhost:${PORT}`, trace: "retain-on-failure" },
-  webServer: {
-    command: "bash scripts/test-server.sh",
-    url: `http://localhost:${PORT}/login`,
-    reuseExistingServer: false,
-    timeout: 180_000,
-  },
+  webServer: [
+    { command: "node scripts/mock-razorpay.mjs", port: 3201, reuseExistingServer: false, timeout: 30_000 },
+    {
+      command: "bash scripts/test-server.sh",
+      url: `http://localhost:${PORT}/login`,
+      reuseExistingServer: false,
+      timeout: 180_000,
+    },
+  ],
   projects: [
     { name: "setup", testMatch: /auth\.setup\.ts/ },
     {

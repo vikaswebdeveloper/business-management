@@ -5,7 +5,7 @@ import { db } from "@/lib/db";
 import { requireUser, isOwner } from "@/lib/auth";
 import { requestRange } from "@/lib/request";
 import { expenseWhere } from "@/lib/filters";
-import { pageInfo } from "@/lib/paginate";
+import { pagedRows } from "@/lib/paged";
 import { categoryColorMap, getCategoryOrder, getOptions, num } from "@/lib/queries";
 import { foldToOther, monthlyBy } from "@/lib/report-math";
 import { fmtDate, rangeDays, toISODate } from "@/lib/dates";
@@ -39,18 +39,17 @@ async function Content({ searchParams }: { searchParams: Promise<Record<string, 
   const user = await requireUser();
   const owner = isOwner(user);
   const where = expenseWhere(sp, range);
-  const total = await db.expense.count({ where });
-  const info = pageInfo(total, sp);
   const editId = owner && typeof sp.edit === "string" ? Number.parseInt(sp.edit, 10) : NaN;
 
-  const [rows, agg, todayAgg, chartRows, categories, modes, order, editRow] = await Promise.all([
-    db.expense.findMany({
-      where,
-      orderBy: [{ date: "desc" }, { id: "desc" }],
-      skip: info.skip,
-      take: info.take,
-      include: { category: true, mode: true, createdBy: true },
-    }),
+  const [paged, agg, todayAgg, chartRows, categories, modes, order, editRow] = await Promise.all([
+    pagedRows(sp, () => db.expense.count({ where }), (skip, take) =>
+      db.expense.findMany({
+        where,
+        orderBy: [{ date: "desc" }, { id: "desc" }],
+        skip,
+        take,
+        include: { category: true, mode: true, createdBy: true },
+      })),
     db.expense.aggregate({ where, _sum: { amount: true } }),
     db.expense.aggregate({ where: { date: today }, _sum: { amount: true } }),
     db.expense.findMany({ where, select: { date: true, amount: true, category: { select: { name: true } } } }),
@@ -59,6 +58,8 @@ async function Content({ searchParams }: { searchParams: Promise<Record<string, 
     getCategoryOrder(),
     Number.isFinite(editId) ? db.expense.findUnique({ where: { id: editId } }) : Promise.resolve(null),
   ]);
+  const { rows, info } = paged;
+  const total = info.total;
 
   const colors = categoryColorMap(order);
   const monthly = monthlyBy(

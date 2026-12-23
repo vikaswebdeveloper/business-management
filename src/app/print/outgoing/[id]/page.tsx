@@ -32,16 +32,16 @@ async function Content({ params }: { params: Promise<{ id: string }> }) {
   if (!doc) notFound();
   const total = num(doc.amount);
   return (
-    <PrintShell toolbarTitle="Delivery challan - print or save as PDF">
+    <PrintShell toolbarTitle="Invoice / challan - print or save as PDF">
       <DocumentSheet
         business={business}
-        title="Delivery challan / invoice"
+        title="Invoice / delivery challan"
         meta={[
           ["Challan no.", doc.challanNo ?? `#${doc.id}`],
           ["Date", fmtDate(doc.date)],
           ["Type", doc.type?.name ?? "-"],
           ["Status", doc.status === "PENDING" ? "Pending" : "Delivered"],
-          ["Truck", doc.truckNo ?? "-"],
+          ["Vehicle", doc.truckNo ?? "-"],
           ["Driver", doc.driverName ?? "-"],
           ["Route", doc.fromPlace || doc.toPlace ? `${doc.fromPlace ?? "?"} to ${doc.toPlace ?? "?"}` : "-"],
         ]}

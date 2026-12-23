@@ -1,10 +1,10 @@
 import { Suspense } from "react";
 import Link from "next/link";
 import { ArrowRight, LogIn } from "lucide-react";
-import { getCurrentUser, isOwner } from "@/lib/auth";
-import { STAFF_HOME } from "@/lib/constants";
+import { getCurrentUser, homeFor } from "@/lib/auth";
 import { buttonVariants } from "@/components/ui/button";
 import { SiteNavbarView } from "@/components/site/navbar";
+import { getSiteInfo } from "@/lib/site-settings";
 import { cn } from "@/lib/utils";
 
 function LoginButton({ full }: { full?: boolean }) {
@@ -20,15 +20,17 @@ async function AuthButton({ full }: { full?: boolean }) {
   const user = await getCurrentUser();
   if (!user) return <LoginButton full={full} />;
   return (
-    <Link href={isOwner(user) ? "/dashboard" : STAFF_HOME} className={cn(buttonVariants(), "h-10 px-5 text-[15px]", full && "w-full")}>
+    <Link href={homeFor(user)} className={cn(buttonVariants(), "h-10 px-5 text-[15px]", full && "w-full")}>
       Dashboard <ArrowRight className="size-4" />
     </Link>
   );
 }
 
-export function SiteHeader() {
+export async function SiteHeader() {
+  const { name } = await getSiteInfo();
   return (
     <SiteNavbarView
+      name={name}
       cta={
         <Suspense fallback={<LoginButton />}>
           <AuthButton />

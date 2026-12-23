@@ -1,63 +1,66 @@
 import Link from "next/link";
 import type { Metadata } from "next";
-import { ArrowRight, BarChart3, Check, Database, LogIn, ReceiptIndianRupee, Rocket, Truck, Wallet } from "lucide-react";
+import { ArrowRight, BarChart3, Check, Database, LogIn, ReceiptIndianRupee, Rocket, ShoppingBag, Wallet } from "lucide-react";
 import { buttonVariants } from "@/components/ui/button";
 import { Container, CtaBand, PageHero, SectionHead } from "@/components/site/blocks";
-import { SITE } from "@/lib/site";
+import { getSiteInfo } from "@/lib/site-settings";
 import { cn } from "@/lib/utils";
 
-export const metadata: Metadata = {
-  title: "Getting started",
-  description: `A step by step guide to your first day with ${SITE.name}: set up, enter a purchase and a delivery, record a payment and read the reports.`,
-};
+export async function generateMetadata(): Promise<Metadata> {
+  const info = await getSiteInfo();
+  return {
+    title: "Getting started",
+    description: `A step by step guide to your first day with ${info.name}: set up, enter a purchase and a sale, record a payment and read the reports.`,
+  };
+}
 
 const STEPS = [
   {
     icon: <LogIn />,
     title: "Log in",
     where: "Log in page",
-    text: "Use the username and password the owner gave you. Staff land on Product Outgoing; the owner lands on the Dashboard. Change the first password on the My account page.",
+    text: "Use your email and password, or the ones your administrator gave you. Owners land on the Dashboard, staff on Sales. Change the first password on the My account page.",
     tip: "Passwords need 10 or more characters with letters and numbers.",
   },
   {
     icon: <Database />,
     title: "Set up once (owner)",
     where: "Settings",
-    text: "Add your clients and suppliers, your products with their fixed selling and purchase prices, and the places you use. Edit the lists of expense categories and payment modes if you need to.",
+    text: "Follow the checklist on the Dashboard: add your business details, your products with their selling and purchase prices, and your clients and suppliers. Turn on Record trips in Settings only if you deliver with your own vehicles. Add a login for each person who will use it in Settings, Users.",
     tip: "Stock starts at zero. Enter stock you already have with a Stock adjustment (count correction), or with a purchase entry.",
   },
   {
     icon: <ReceiptIndianRupee />,
     title: "Enter a purchase",
-    where: "Product Incoming",
-    text: "Press New entry. Choose the supplier, add the truck number, the driver and the route, then pick the products and quantities. Prices fill in and lock by themselves.",
+    where: "Purchases",
+    text: "Press New entry. Choose the supplier, then pick the products and quantities. Prices fill in by themselves and stock goes up.",
     tip: "Freight is added to the total for purchases.",
   },
   {
-    icon: <Truck />,
-    title: "Enter a delivery",
-    where: "Product Outgoing",
-    text: "Choose the client, the truck, the driver and the route, then the products and quantities. You see the live total, and a warning if you send more than the stock you have.",
-    tip: "Open any entry card to print the challan.",
+    icon: <ShoppingBag />,
+    title: "Enter a sale",
+    where: "Sales",
+    text: "Press New sale. Choose the client, then the products and quantities. You see the live total, and a warning if you sell more than the stock you have. Mark it Pending if it is still to be delivered.",
+    tip: "Open any sale to print the invoice. Pending orders have their own tab.",
   },
   {
     icon: <Wallet />,
     title: "Record a payment",
     where: "Payments",
     text: "Press Received for money from a client or Paid for money to a supplier. Choose cash, UPI, bank or cheque. For cheques, add the number and bank so you can mark them cleared or bounced later.",
-    tip: "Expenses such as fuel and rent go in the Expenses page.",
+    tip: "Expenses such as rent and electricity go in the Expenses page.",
   },
   {
     icon: <BarChart3 />,
     title: "Read the numbers",
-    where: "Dashboard, Daily summary, Ledger",
-    text: "The dashboard shows sales, costs, cash and profit. The daily summary lists every trip for a day or month. The ledger shows what each client owes and what you owe each supplier.",
+    where: "Dashboard, Clients & suppliers",
+    text: "The dashboard shows sales, costs, cash and profit, with a daily summary tab. Clients & suppliers shows what each client owes and what you owe each supplier.",
     tip: "Every list can be exported to Excel.",
   },
 ];
 
 const DAILY = [
-  "Enter each purchase and delivery as it happens",
+  "Enter each sale and purchase as it happens",
   "Record every payment received or made",
   "Enter the day's expenses",
   "Check the daily summary at the end of the day",
@@ -68,11 +71,9 @@ export default function GettingStartedPage() {
   return (
     <>
       <PageHero
-        eyebrow="Getting started"
         title="Your first day, in six steps"
         description="Follow these steps once. After that, the daily routine takes a few minutes."
         icon={<Rocket />}
-        chips={["Set up once", "Enter trips", "Record payments", "Read reports"]}
       />
 
       <section className="pb-16 sm:pb-24">
@@ -85,7 +86,7 @@ export default function GettingStartedPage() {
                 <div className="min-w-0 flex-1 rounded-3xl border bg-card p-5 shadow-xs sm:p-6">
                   <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                     <span className="text-xs font-semibold text-muted-foreground tabular-nums">STEP {i + 1}</span>
-                    <span className="rounded-full bg-primary/10 px-2.5 py-0.5 text-xs font-medium text-primary">{s.where}</span>
+                    <span className="text-xs font-medium text-primary">{s.where}</span>
                   </div>
                   <h2 className="mt-2 text-lg font-semibold tracking-tight">{s.title}</h2>
                   <p className="mt-1.5 text-[15px] leading-relaxed text-muted-foreground">{s.text}</p>
@@ -103,7 +104,6 @@ export default function GettingStartedPage() {
       <section className="pb-16 sm:pb-24">
         <Container className="grid items-center gap-10 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)]">
           <SectionHead
-            eyebrow="The daily routine"
             title="Five small habits keep the books right"
             description="You do not need to calculate anything. Just make sure each thing that happens is entered."
           />

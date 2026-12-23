@@ -7,11 +7,15 @@ import { fresh } from "@/lib/request";
 import { todayDate, fmtDate } from "@/lib/dates";
 import { ledgerFilters } from "@/lib/filters";
 import { paginate } from "@/lib/paginate";
-import { getBusiness, getPartyBalances } from "@/lib/queries";
+import { getBusiness, getOptions, getPartyBalances } from "@/lib/queries";
+import { saveParty } from "@/app/actions";
+import { EntryDialog } from "@/components/forms/entry-dialog";
+import { PartyFields } from "@/components/forms/entity-fields";
 import { fillTemplate } from "@/lib/whatsapp";
 import { money } from "@/lib/money";
 import { buildHref } from "@/lib/url";
 import { PageHeader, Panel, Kpi, KpiGrid, EmptyRow, TableWrap } from "@/components/layout/page";
+import { SectionTabs } from "@/components/layout/section-tabs";
 import { FilterBar } from "@/components/layout/filter-bar";
 import { Pagination } from "@/components/layout/pagination";
 import { Loading } from "@/components/layout/loading";
@@ -22,7 +26,7 @@ import { buttonVariants } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { cn } from "@/lib/utils";
 
-export const metadata: Metadata = { title: "Ledger (Khata)" };
+export const metadata: Metadata = { title: "Clients & suppliers" };
 
 export default function Page({ searchParams }: PageProps<"/ledger">) {
   return (
@@ -38,7 +42,7 @@ async function Content({ searchParams }: { searchParams: Promise<Record<string, 
   await requireOwner();
   const f = ledgerFilters(sp);
   const isClient = f.type === "CLIENT";
-  const [all, business] = await Promise.all([getPartyBalances(f.type), getBusiness()]);
+  const [all, business, states] = await Promise.all([getPartyBalances(f.type), getBusiness(), getOptions("STATE")]);
   const today = todayDate();
 
   let rows = all.filter((r) => r.active || Math.abs(r.balance) > 0.5);
@@ -56,10 +60,14 @@ async function Content({ searchParams }: { searchParams: Promise<Record<string, 
 
   return (
     <>
+      <SectionTabs section="ledger" active="/ledger" />
       <PageHeader
-        title="Ledger (Khata)"
-        description={isClient ? "What every client owes you, bill by bill and payment by payment." : "What you owe every supplier, bill by bill and payment by payment."}
+        title="Clients & suppliers"
+        description={isClient ? "Everyone you sell to and what they owe you (khata). Open a name for the full statement." : "Everyone you buy from and what you owe them (khata). Open a name for the full statement."}
       >
+        <EntryDialog title={isClient ? "New client" : "New supplier"} triggerLabel={isClient ? "New client" : "New supplier"} action={saveParty}>
+          <PartyFields type={f.type} states={states.filter((s) => s.active)} />
+        </EntryDialog>
         <Segmented
           items={[
             { href: buildHref(path, sp, { type: null }, ["page", "balance"]), label: "Clients", active: isClient },

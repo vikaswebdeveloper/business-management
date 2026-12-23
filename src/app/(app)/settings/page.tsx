@@ -7,11 +7,13 @@ import { fresh } from "@/lib/request";
 import { pageInfo } from "@/lib/paginate";
 import { fmtDate, toISODate, todayDate } from "@/lib/dates";
 import { OPTION_KINDS } from "@/lib/constants";
+import { rawDb } from "@/lib/db-raw";
 import { getBusiness, getOptions } from "@/lib/queries";
 import { money, money2, qty } from "@/lib/money";
 import { buildHref } from "@/lib/url";
 import { saveItem, saveParty, createUser, updateUser } from "@/app/actions";
 import { PageHeader, Panel, EmptyRow, TableWrap } from "@/components/layout/page";
+import { SectionTabs } from "@/components/layout/section-tabs";
 import { Pagination } from "@/components/layout/pagination";
 import { Loading } from "@/components/layout/loading";
 import { UnderlineTabs } from "@/components/layout/segmented";
@@ -54,6 +56,7 @@ async function Content({ searchParams }: { searchParams: Promise<Record<string, 
 
   return (
     <>
+      <SectionTabs section="settings" active="/settings" />
       <PageHeader title="Settings" description="Business details, lists, price list (Items), clients, suppliers and users. Product prices are fixed here, so daily entries fill them in automatically." />
       <UnderlineTabs
         items={TABS.map((t) => ({
@@ -62,26 +65,27 @@ async function Content({ searchParams }: { searchParams: Promise<Record<string, 
           active: tab === t.key,
         }))}
       />
-      {tab === "business" && <BusinessTab />}
-      {tab === "lists" && <ListsTab />}
+      {tab === "business" && <BusinessTab trips={me.business.trips} />}
+      {tab === "lists" && <ListsTab trips={me.business.trips} />}
       {tab === "items" && <ItemsTab sp={sp} editId={editId} path={path} />}
       {(tab === "clients" || tab === "suppliers") && <PartiesTab type={tab === "clients" ? "CLIENT" : "SUPPLIER"} sp={sp} editId={editId} path={path} />}
-      {tab === "users" && <UsersTab sp={sp} editId={editId} path={path} meId={me.id} />}
+      {tab === "users" && <UsersTab sp={sp} editId={editId} path={path} meId={me.id} businessId={me.business.id} />}
     </>
   );
 }
 
-async function BusinessTab() {
+async function BusinessTab({ trips }: { trips: boolean }) {
   const b = await getBusiness();
   return (
     <Panel title="Business details" description="Shown on invoices, challans and statements.">
-      <BusinessForm values={b} />
+      <BusinessForm values={b} trips={trips} />
     </Panel>
   );
 }
 
-async function ListsTab() {
-  const lists = await Promise.all(OPTION_KINDS.map(async (k) => ({ ...k, rows: await getOptions(k.kind, { includeInactive: true }) })));
+async function ListsTab({ trips }: { trips: boolean }) {
+  // places (from / to) only matter when the business records trips
+  const lists = await Promise.all(OPTION_KINDS.filter((k) => k.kind !== "PLACE" || trips).map(async (k) => ({ ...k, rows: await getOptions(k.kind, { includeInactive: true }) })));
   return (
     <div className="grid items-start gap-5 md:grid-cols-2 xl:grid-cols-3">
       {lists.map((l) => (
@@ -236,21 +240,22 @@ const ROLE_OPTIONS = [
   { value: "OWNER", label: "Owner - full access" },
 ];
 
-async function UsersTab({ sp, editId, path, meId }: SubProps & { meId: number }) {
-  const total = await db.user.count();
+async function UsersTab({ sp, editId, path, meId, businessId }: SubProps & { meId: number; businessId: number }) {
+  const mine = { businessId, role: { in: ["OWNER", "STAFF"] } };
+  const total = await rawDb.user.count({ where: mine });
   const info = pageInfo(total, sp);
   const [rows, editRow] = await Promise.all([
-    db.user.findMany({ orderBy: { name: "asc" }, skip: info.skip, take: info.take }),
-    Number.isFinite(editId) ? db.user.findUnique({ where: { id: editId } }) : Promise.resolve(null),
+    rawDb.user.findMany({ where: mine, orderBy: { name: "asc" }, skip: info.skip, take: info.take }),
+    Number.isFinite(editId) ? rawDb.user.findFirst({ where: { id: editId, ...mine } }) : Promise.resolve(null),
   ]);
   void todayDate;
   void toISODate;
   return (
     <>
       <div className="mb-4 flex justify-end">
-        <EntryDialog title="New user" triggerLabel="User" action={createUser}>
+        <EntryDialog title="New login" triggerLabel="New login" action={createUser}>
           <TextField name="name" label="Full name" required />
-          <TextField name="username" label="Username" required hint="Letters, numbers, dot, dash, underscore" />
+          <TextField name="email" label="Email" type="email" required hint="They log in with this email and can reset their password with it" />
           <Field label="Role" htmlFor="f-role">
             <FancySelect name="role" options={ROLE_OPTIONS} defaultValue="STAFF" />
           </Field>
@@ -258,7 +263,7 @@ async function UsersTab({ sp, editId, path, meId }: SubProps & { meId: number })
         </EntryDialog>
       </div>
       {editRow && (
-        <EntryDialog key={editRow.id} edit id={editRow.id} title={`Edit user ${editRow.username}`} action={updateUser}>
+        <EntryDialog key={editRow.id} edit id={editRow.id} title={`Edit login ${editRow.email ?? editRow.username}`} action={updateUser}>
           <TextField name="name" label="Full name" required defaultValue={editRow.name} />
           <Field label="Role" htmlFor="f-role">
             <FancySelect name="role" options={ROLE_OPTIONS} defaultValue={editRow.role} />
@@ -276,7 +281,7 @@ async function UsersTab({ sp, editId, path, meId }: SubProps & { meId: number })
             <TableHeader>
               <TableRow>
                 <TableHead>Name</TableHead>
-                <TableHead>Username</TableHead>
+                <TableHead>Email</TableHead>
                 <TableHead>Role</TableHead>
                 <TableHead>Status</TableHead>
                 <TableHead>Added</TableHead>
@@ -290,7 +295,7 @@ async function UsersTab({ sp, editId, path, meId }: SubProps & { meId: number })
                     {r.name}
                     {r.id === meId && <span className="ml-1 text-xs text-muted-foreground">(you)</span>}
                   </TableCell>
-                  <TableCell className="font-mono text-xs">{r.username}</TableCell>
+                  <TableCell data-login className="text-xs break-all">{r.email ?? r.username}</TableCell>
                   <TableCell>
                     <Badge variant={r.role === "OWNER" ? "secondary" : "outline"}>{r.role === "OWNER" ? "Owner" : "Staff"}</Badge>
                   </TableCell>

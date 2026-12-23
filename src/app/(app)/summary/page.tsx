@@ -3,10 +3,11 @@ import type { Metadata } from "next";
 import { Calculator, Receipt, ShoppingCart, TrendingUp, Wallet, WalletMinimal } from "lucide-react";
 import { requireOwner } from "@/lib/auth";
 import { fresh } from "@/lib/request";
-import { getPeriodReport, summaryParams, withDefaultDay } from "@/lib/summary";
+import { getDefaultedReport } from "@/lib/summary";
 import { toISODate } from "@/lib/dates";
 import { money } from "@/lib/money";
 import { PageHeader, Panel, Kpi, KpiGrid } from "@/components/layout/page";
+import { SectionTabs } from "@/components/layout/section-tabs";
 import { Loading } from "@/components/layout/loading";
 import { PrintButton } from "@/components/layout/export-actions";
 import { SummaryPicker } from "@/components/layout/summary-picker";
@@ -29,15 +30,15 @@ const shortDate = new Intl.DateTimeFormat("en-IN", { day: "2-digit", month: "sho
 async function Content({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   await fresh();
   await requireOwner();
-  const sp = await withDefaultDay(await searchParams);
-  const p = summaryParams(sp);
-  const r = await getPeriodReport(p.range);
+  const { p, report: r } = await getDefaultedReport(await searchParams);
   const s = r.summary;
   const date = toISODate(p.date);
-  const costs = s.expenses + s.staff;
+  // everything below gross profit: freight, damaged or missing stock, expenses and staff
+  const costs = s.freight + s.stockLoss + s.expenses + s.staff;
 
   return (
     <>
+      <SectionTabs section="dashboard" active="/summary" />
       <PageHeader
         title="Daily & monthly summary"
         description={`${p.label} - everything that happened, calculated automatically. Print it or save it as PDF for the accountant.`}
@@ -46,10 +47,10 @@ async function Content({ searchParams }: { searchParams: Promise<Record<string, 
         <PrintButton href={`/print/summary?mode=${p.mode}&date=${date}`} />
       </PageHeader>
       <KpiGrid className="xl:grid-cols-3">
-        <Kpi label="Sales" value={money(s.sales)} sub={`${r.trips.filter((t) => t.kind === "OUT").length} deliveries`} icon={<ShoppingCart />} accent="blue" />
+        <Kpi label="Sales" value={money(s.sales)} sub={`${r.trips.filter((t) => t.kind === "OUT").length} sales`} icon={<ShoppingCart />} accent="blue" />
         <Kpi label="Purchases" value={money(s.purchases)} sub={`${r.trips.filter((t) => t.kind === "IN").length} purchase entries`} icon={<ShoppingCart />} accent="amber" />
-        <Kpi label="Expenses + staff" value={money(costs)} icon={<Receipt />} accent="orange" />
-        <Kpi label="Net profit" value={money(s.netProfit)} icon={<Calculator />} accent={s.netProfit >= 0 ? "green" : "red"} tone={s.netProfit < 0 ? "bad" : undefined} />
+        <Kpi label="Running costs" value={money(costs)} sub="Expenses, staff and freight" icon={<Receipt />} accent="orange" />
+        <Kpi label="Net profit" value={money(s.netProfit)} sub={`Sales less goods cost ${money(s.cogs)} and running costs`} icon={<Calculator />} accent={s.netProfit >= 0 ? "green" : "red"} tone={s.netProfit < 0 ? "bad" : undefined} />
         <Kpi label="Cash received" value={money(r.payIn.total)} sub={`${r.payIn.count} payments`} icon={<Wallet />} accent="sky" />
         <Kpi label="Paid to suppliers" value={money(r.payOut.total)} sub={`${r.payOut.count} payments`} icon={<WalletMinimal />} accent="indigo" />
       </KpiGrid>
@@ -58,13 +59,13 @@ async function Content({ searchParams }: { searchParams: Promise<Record<string, 
           <h2 className="mb-2.5 flex items-center gap-2 text-base font-medium">
             <TrendingUp className="size-4 text-primary" /> Trips
           </h2>
-          <RecordList count={r.trips.length} empty="No purchases or deliveries in this period.">
+          <RecordList count={r.trips.length} empty="No purchases or sales in this period.">
             {r.trips.map((t) => (
               <RecordCard
                 key={`${t.kind}${t.id}`}
                 tone={t.kind === "OUT" ? "blue" : "amber"}
                 title={t.party}
-                subtitle={`${t.kind === "OUT" ? "Delivery" : "Purchase"}${p.mode === "month" ? ` · ${shortDate.format(t.date)}` : ""}`}
+                subtitle={`${t.kind === "OUT" ? "Sale" : "Purchase"}${p.mode === "month" ? ` · ${shortDate.format(t.date)}` : ""}`}
                 badges={<Badge variant="outline">{t.kind === "OUT" ? "Out" : "In"}</Badge>}
                 meta={
                   [[t.truckNo, t.driverName].filter(Boolean).join(" · "), t.from || t.to ? `${t.from ?? "?"} → ${t.to ?? "?"}` : ""]

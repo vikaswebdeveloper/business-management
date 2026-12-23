@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import { IntentLink as Link } from "@/components/layout/intent-link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import {
@@ -8,14 +8,18 @@ import {
   ArrowUpFromLine,
   BookOpen,
   Boxes,
+  Building2,
   BriefcaseBusiness,
   CalendarDays,
+  CreditCard,
   ChevronLeft,
   History,
   Hourglass,
   LayoutDashboard,
   LogOut,
+  Mail,
   Menu,
+  MessageSquare,
   Receipt,
   Route,
   Settings,
@@ -30,12 +34,14 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { ThemeToggle } from "@/components/layout/theme-toggle";
 import { InstallButton } from "@/components/layout/pwa";
-import { NAV_GROUPS, type NavGroup } from "@/lib/constants";
+import { ADMIN_NAV, NAV_GROUPS, PLATFORM_NAV, ROLE_LABEL, TAB_PAGE_TITLES, type NavGroup } from "@/lib/constants";
+import { BusinessSwitcher } from "@/components/admin/business-controls";
 import { initials } from "@/lib/format";
 import { logout } from "@/app/auth-actions";
 import { cn } from "@/lib/utils";
 
 const ICONS: Record<string, LucideIcon> = {
+  Building2,
   LayoutDashboard,
   ArrowDownToLine,
   ArrowUpFromLine,
@@ -47,6 +53,9 @@ const ICONS: Record<string, LucideIcon> = {
   Undo2,
   BookOpen,
   CalendarDays,
+  CreditCard,
+  MessageSquare,
+  Mail,
   Hourglass,
   Users,
   TrendingUp,
@@ -54,25 +63,47 @@ const ICONS: Record<string, LucideIcon> = {
   Settings,
 };
 
-export type SidebarUser = { id: number; name: string; role: "OWNER" | "STAFF" } | null;
+export type SidebarUser = {
+  id: number;
+  name: string;
+  role: "PLATFORM" | "ADMIN" | "OWNER" | "STAFF";
+  business: { id: number; name: string; type: string; trips: boolean } | null;
+  /** an admin's businesses, for the switcher */
+  businesses: { id: number; name: string }[];
+} | null;
 
 function groupsFor(user: SidebarUser): NavGroup[] {
-  const owner = user?.role === "OWNER";
-  return NAV_GROUPS.map((g) => ({ ...g, items: g.items.filter((i) => owner || !i.owner) })).filter(
-    (g) => g.items.length > 0,
-  );
+  // while the login is still loading show no links, so nobody briefly sees entries that are not theirs
+  if (!user) return [];
+  if (user.role === "PLATFORM") return PLATFORM_NAV;
+  const owner = user?.role === "OWNER" || user?.role === "ADMIN";
+  const trips = !!user.business?.trips;
+  const groups = user && !user.business
+    ? []
+    : NAV_GROUPS.map((g) => ({
+        ...g,
+        items: g.items.filter((i) => (owner || !i.owner) && (!i.trips || trips)),
+      })).filter((g) => g.items.length > 0);
+  return user?.role === "ADMIN" ? [...ADMIN_NAV, ...groups] : groups;
+}
+
+function brandSubtitle(user: SidebarUser): string | undefined {
+  if (!user) return undefined;
+  if (user.role === "PLATFORM") return "Platform";
+  return user.business?.name ?? "Your organisation";
 }
 
 function isActive(pathname: string | null, href: string) {
   if (!pathname) return false;
+  // the platform's first page is also the home of its customer pages
+  if (href === "/platform") return pathname === href || pathname.startsWith("/platform/customers");
   return pathname === href || pathname.startsWith(href + "/");
 }
 
 const tipClass =
   "sb-tip bg-brand px-2.5 py-1 text-[13px] font-medium text-white shadow-lg shadow-primary/30 [&>:last-child]:bg-primary [&>:last-child]:fill-primary";
 
-function Brand({ size = "sm" }: { size?: "sm" }) {
-  void size;
+function Brand({ subtitle }: { subtitle?: string }) {
   return (
     <Link
       href="/"
@@ -86,7 +117,9 @@ function Brand({ size = "sm" }: { size?: "sm" }) {
         <span className="block text-sm leading-tight font-semibold">
           Business <span className="text-brand">Manager</span>
         </span>
-        <span className="block text-[11px] leading-tight text-muted-foreground">Surat · Trading</span>
+        <span className="block max-w-36 truncate text-[11px] leading-tight text-muted-foreground" data-business-name>
+          {subtitle ?? "Business management"}
+        </span>
       </span>
     </Link>
   );
@@ -115,7 +148,7 @@ function NavLinks({
           </div>
           {g.items.map((item) => {
             const Icon = ICONS[item.icon] ?? LayoutDashboard;
-            const active = isActive(pathname, item.href);
+            const active = isActive(pathname, item.href) || (item.also ?? []).some((h) => isActive(pathname, h));
             const link = (
               <Link
                 href={item.href}
@@ -186,7 +219,7 @@ function UserBox({ user, tips, onNavigate }: { user: SidebarUser; tips: boolean;
       </span>
       <span className="ml-2.5 min-w-0 max-w-32 overflow-hidden transition-[opacity,max-width,margin] duration-300 ease-in-out motion-reduce:transition-none sb-collapsed:ml-0 sb-collapsed:max-w-0 sb-collapsed:opacity-0">
         <span className="block truncate text-sm leading-tight font-medium">{user.name}</span>
-        <span className="block text-xs leading-tight text-muted-foreground">{user.role === "OWNER" ? "Owner" : "Staff"}</span>
+        <span className="block text-xs leading-tight text-muted-foreground">{ROLE_LABEL[user.role] ?? user.role}</span>
       </span>
     </Link>
   );
@@ -294,7 +327,7 @@ export function SidebarView({ user, pathname }: { user: SidebarUser; pathname: s
     <aside className="sticky top-0 z-30 hidden h-svh w-60 shrink-0 flex-col border-r border-sidebar-border bg-sidebar transition-[width] duration-300 ease-in-out motion-reduce:transition-none sb-collapsed:w-[4.25rem] lg:flex">
       <div className="relative h-14 shrink-0 border-b border-sidebar-border transition-[height] duration-300 ease-in-out motion-reduce:transition-none sb-collapsed:h-[5.75rem]">
         <div className="absolute top-3 left-4 flex items-center transition-[left] duration-300 ease-in-out motion-reduce:transition-none sb-collapsed:left-[calc(50%-1rem)]">
-          <Brand />
+          <Brand subtitle={brandSubtitle(user)} />
         </div>
         <div className="absolute top-3 right-4 transition-[top,right] duration-300 ease-in-out motion-reduce:transition-none sb-collapsed:top-[3.25rem] sb-collapsed:right-[calc(50%-1rem)]">
           <ThemeToggle />
@@ -302,6 +335,9 @@ export function SidebarView({ user, pathname }: { user: SidebarUser; pathname: s
       </div>
       <EdgeToggle />
       <nav className="flex flex-1 flex-col gap-3 overflow-x-hidden overflow-y-auto px-3 py-3 transition-[padding,gap] duration-300 ease-in-out motion-reduce:transition-none sb-collapsed:gap-2 sb-collapsed:px-2">
+        {user?.role === "ADMIN" && user.businesses.length > 0 && (
+          <BusinessSwitcher businesses={user.businesses} currentId={user.business?.id ?? null} />
+        )}
         <NavLinks groups={groups} pathname={pathname} tips />
       </nav>
       <InstallButton />
@@ -318,6 +354,14 @@ export function SidebarLive({ user }: { user: SidebarUser }) {
 export function pageTitle(pathname: string | null): string {
   if (!pathname) return "Business Manager";
   if (pathname.startsWith("/account")) return "My account";
+  if (pathname.startsWith("/businesses")) return "Businesses";
+  if (pathname.startsWith("/billing")) return "Billing";
+  if (pathname.startsWith("/platform/payments")) return "Payments";
+  if (pathname.startsWith("/platform/queries")) return "Messages";
+  if (pathname.startsWith("/platform/emails")) return "Emails";
+  if (pathname.startsWith("/platform/settings")) return "Site settings";
+  if (pathname.startsWith("/platform")) return "Customers";
+  for (const [href, title] of Object.entries(TAB_PAGE_TITLES)) if (isActive(pathname, href)) return title;
   for (const g of NAV_GROUPS)
     for (const i of g.items) if (isActive(pathname, i.href)) return i.label;
   return "Business Manager";
@@ -344,9 +388,12 @@ export function MobileNavView({ user, pathname }: { user: SidebarUser; pathname:
         <SheetContent side="left" showCloseButton={false} className="w-72 max-w-[85vw] gap-0 bg-sidebar p-0">
           <SheetTitle className="sr-only">Menu</SheetTitle>
           <div className="flex h-14 shrink-0 items-center border-b px-4">
-            <Brand />
+            <Brand subtitle={brandSubtitle(user)} />
           </div>
           <nav className="flex flex-1 flex-col gap-3 overflow-y-auto px-3 py-3">
+            {user?.role === "ADMIN" && user.businesses.length > 0 && (
+              <BusinessSwitcher businesses={user.businesses} currentId={user.business?.id ?? null} />
+            )}
             <NavLinks groups={groups} pathname={pathname} tips={false} onNavigate={() => setOpen(false)} />
           </nav>
           <InstallButton />

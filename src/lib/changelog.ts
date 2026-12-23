@@ -10,6 +10,32 @@ export type Release = {
 
 export const CHANGELOG: Release[] = [
   {
+    version: "1.1",
+    date: "23 December 2026",
+    title: "Accurate profit, live updates and easier renewals",
+    changes: [
+      { kind: "Improved", text: "Profit and loss now counts the cost of the goods you sold, at their average purchase price, instead of everything you bought. Returns, freight, damaged stock, expenses and staff pay are all taken into account." },
+      { kind: "New", text: "Pages update by themselves within a few seconds when someone else adds or changes an entry." },
+      { kind: "New", text: "Log in with your email. Administrators can create logins for each business, and only they can switch between businesses." },
+      { kind: "New", text: "A demo account on the login page that anyone can try. It is refreshed every week." },
+      { kind: "New", text: "Install the app on your phone, with a step-by-step guide on the Account page." },
+      { kind: "Improved", text: "Billing now offers a simple renewal of your pack, monthly or yearly. Redesigned pricing page with clearer plans." },
+      { kind: "Improved", text: "Show password button on every password field. The set-up checklist can be hidden once you are done." },
+    ],
+  },
+  {
+    version: "1.0",
+    date: "23 December 2026",
+    title: "Business management for every business",
+    changes: [
+      { kind: "New", text: "Sign up, choose a plan and pay online. Run up to five businesses from one account, each kept apart." },
+      { kind: "New", text: "Sales with a Pending orders tab, and a set-up checklist on the dashboard for new businesses." },
+      { kind: "New", text: "Share your price list on WhatsApp in one tap." },
+      { kind: "Improved", text: "Simpler menu: Sales, Purchases, Products & stock, Clients & suppliers. Trips are now optional and can be turned on in Settings." },
+      { kind: "Improved", text: "A new, cleaner font and better layouts on phones." },
+    ],
+  },
+  {
     version: "0.6",
     date: "1 December 2026",
     title: "Help, guides and a public website",

@@ -1,8 +1,19 @@
 import Link from "next/link";
-import { Mail, MapPin, Phone, ShieldCheck } from "lucide-react";
+import { Clock, Mail, MapPin, MessageCircle, Phone, ShieldCheck } from "lucide-react";
 import { Logo } from "@/components/site/navbar";
 import { CurrentYear } from "@/components/layout/current-year";
-import { SITE } from "@/lib/site";
+import { getSiteInfo, whatsappLink, type SiteInfo } from "@/lib/site-settings";
+
+const SOCIAL: { key: keyof SiteInfo; label: string }[] = [
+  { key: "facebook", label: "Facebook" },
+  { key: "instagram", label: "Instagram" },
+  { key: "youtube", label: "YouTube" },
+  { key: "linkedin", label: "LinkedIn" },
+  { key: "x", label: "X" },
+];
+
+/** only http(s) links are shown, so a typo cannot turn into a script link */
+const safeUrl = (v: string) => (/^https?:\/\//i.test(v) ? v : null);
 
 const COLUMNS = [
   {
@@ -33,30 +44,61 @@ const COLUMNS = [
   },
 ];
 
-export function SiteFooter() {
+export async function SiteFooter() {
+  const info = await getSiteInfo();
+  const wa = whatsappLink(info, `Hello, I have a question about ${info.name}.`);
+  const social = SOCIAL.map((s) => ({ ...s, href: safeUrl(String(info[s.key])) })).filter((s) => s.href);
   return (
     <footer className="mt-auto border-t border-border/70 bg-card">
       <div className="mx-auto grid w-full max-w-6xl gap-10 px-4 py-12 sm:px-6 md:grid-cols-[minmax(0,1.5fr)_repeat(3,minmax(0,1fr))]">
         <div>
-          <Logo />
-          <p className="mt-4 max-w-xs text-sm leading-relaxed text-muted-foreground">{SITE.description}</p>
-          <ul className="mt-5 grid gap-2 text-sm text-muted-foreground">
-            <li className="flex items-center gap-2">
-              <MapPin className="size-4 text-primary" /> {SITE.location}
+          <Logo name={info.name} />
+          <p className="mt-4 max-w-xs text-sm leading-relaxed text-muted-foreground">{info.description}</p>
+          <ul className="mt-5 grid gap-2 text-sm text-muted-foreground" data-footer-contact>
+            <li className="flex items-start gap-2">
+              <MapPin className="mt-0.5 size-4 shrink-0 text-primary" />
+              <span>
+                {info.location}
+                {info.address && info.address !== info.location && <span className="block text-xs">{info.address}</span>}
+              </span>
             </li>
             <li className="flex items-center gap-2">
-              <Mail className="size-4 text-primary" />
-              <a href={`mailto:${SITE.email}`} className="hover:text-primary">
-                {SITE.email}
+              <Mail className="size-4 shrink-0 text-primary" />
+              <a href={`mailto:${info.email}`} className="break-all hover:text-primary">
+                {info.email}
               </a>
             </li>
             <li className="flex items-center gap-2">
-              <Phone className="size-4 text-primary" />
-              <a href={`tel:${SITE.phone.replace(/\s/g, "")}`} className="hover:text-primary">
-                {SITE.phone}
+              <Phone className="size-4 shrink-0 text-primary" />
+              <a href={`tel:${info.phone.replace(/[^\d+]/g, "")}`} className="hover:text-primary">
+                {info.phone}
               </a>
             </li>
+            {wa && (
+              <li className="flex items-center gap-2">
+                <MessageCircle className="size-4 shrink-0 text-primary" />
+                <a href={wa} target="_blank" rel="noopener noreferrer" className="hover:text-primary">
+                  WhatsApp us
+                </a>
+              </li>
+            )}
+            {info.hours && (
+              <li className="flex items-start gap-2">
+                <Clock className="mt-0.5 size-4 shrink-0 text-primary" /> {info.hours}
+              </li>
+            )}
           </ul>
+          {social.length > 0 && (
+            <ul className="mt-5 flex flex-wrap gap-2" data-footer-social>
+              {social.map((s) => (
+                <li key={s.key}>
+                  <a href={s.href!} target="_blank" rel="noopener noreferrer" className="inline-flex h-8 items-center rounded-full border px-3 text-xs text-muted-foreground transition-colors hover:border-primary/40 hover:text-primary">
+                    {s.label}
+                  </a>
+                </li>
+              ))}
+            </ul>
+          )}
         </div>
         {COLUMNS.map((c) => (
           <nav key={c.title} aria-label={c.title}>
@@ -75,11 +117,12 @@ export function SiteFooter() {
       </div>
       <div className="border-t">
         <div className="mx-auto flex w-full max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-5 text-sm text-muted-foreground sm:px-6">
-          <span>
-            © <CurrentYear /> {SITE.name}. All rights reserved.
+          <span data-footer-legal>
+            © <CurrentYear /> {info.legalName || info.name}. All rights reserved.
+            {info.gstin && <span className="ml-2">GSTIN {info.gstin}</span>}
           </span>
           <span className="inline-flex items-center gap-1.5">
-            <ShieldCheck className="size-4 text-emerald-500" /> Every change is logged · Data stays in your own database
+            <ShieldCheck className="size-4 text-emerald-500" /> Every change is logged · Each business kept private
           </span>
         </div>
       </div>

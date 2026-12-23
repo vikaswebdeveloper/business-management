@@ -5,7 +5,7 @@ import { db } from "@/lib/db";
 import { requireUser, isOwner } from "@/lib/auth";
 import { requestRange } from "@/lib/request";
 import { incomingWhere } from "@/lib/filters";
-import { pageInfo } from "@/lib/paginate";
+import { pagedRows } from "@/lib/paged";
 import { getItems, getOptions, getParties, num, priced } from "@/lib/queries";
 import { monthlyBy } from "@/lib/report-math";
 import { fmtDate, toISODate } from "@/lib/dates";
@@ -25,7 +25,7 @@ import { seriesColor } from "@/lib/chart-colors";
 import { RecordCard, RecordList } from "@/components/layout/record-card";
 import { ItemLines } from "@/components/layout/item-lines";
 
-export const metadata: Metadata = { title: "Product Incoming" };
+export const metadata: Metadata = { title: "Purchases" };
 
 export default function Page({ searchParams }: PageProps<"/incoming">) {
   return (
@@ -40,18 +40,17 @@ async function Content({ searchParams }: { searchParams: Promise<Record<string, 
   const user = await requireUser();
   const owner = isOwner(user);
   const where = incomingWhere(sp, range);
-  const total = await db.incoming.count({ where });
-  const info = pageInfo(total, sp);
   const editId = owner && typeof sp.edit === "string" ? Number.parseInt(sp.edit, 10) : NaN;
 
-  const [rows, agg, chartRows, suppliers, items, types, places, editRow] = await Promise.all([
-    db.incoming.findMany({
-      where,
-      orderBy: [{ date: "desc" }, { id: "desc" }],
-      skip: info.skip,
-      take: info.take,
-      include: { party: true, type: true, createdBy: true, lines: { include: { item: true } } },
-    }),
+  const [paged, agg, chartRows, suppliers, items, types, places, editRow] = await Promise.all([
+    pagedRows(sp, () => db.incoming.count({ where }), (skip, take) =>
+      db.incoming.findMany({
+        where,
+        orderBy: [{ date: "desc" }, { id: "desc" }],
+        skip,
+        take,
+        include: { party: true, type: true, createdBy: true, lines: { include: { item: true } } },
+      })),
     db.incoming.aggregate({ where, _sum: { amount: true, freight: true } }),
     db.incoming.findMany({ where, select: { date: true, amount: true, party: { select: { state: true } } } }),
     getParties("SUPPLIER", { includeInactive: true }),
@@ -60,6 +59,8 @@ async function Content({ searchParams }: { searchParams: Promise<Record<string, 
     getOptions("PLACE"),
     Number.isFinite(editId) ? db.incoming.findUnique({ where: { id: editId }, include: { lines: true } }) : Promise.resolve(null),
   ]);
+  const { rows, info } = paged;
+  const total = info.total;
 
   const chart = monthlyBy(
     chartRows.map((r) => ({ date: r.date, amount: num(r.amount), group: r.party.state ?? "Unknown" })),
@@ -78,20 +79,20 @@ async function Content({ searchParams }: { searchParams: Promise<Record<string, 
 
   return (
     <>
-      <PageHeader title="Product Incoming" description="Goods received from suppliers in other states. Every entry adds to stock and to the supplier's khata.">
+      <PageHeader title="Purchases" description="Goods received from suppliers in other states. Every entry adds to stock and to the supplier's khata.">
         <DateRangeFilter from={toISODate(range.from)} to={toISODate(range.to)} today={todayIso} />
         <EntryDialog title="New purchase entry" triggerLabel="New entry" action={saveIncoming} wide>
-          <IncomingFields places={places} today={todayIso} parties={suppliers.filter((c) => c.active)} types={types.filter((t) => t.active)} items={priced(items.filter((i) => i.active), "buy")} />
+          <IncomingFields trips={user.business.trips} places={places} today={todayIso} parties={suppliers.filter((c) => c.active)} types={types.filter((t) => t.active)} items={priced(items.filter((i) => i.active), "buy")} />
         </EntryDialog>
       </PageHeader>
       {editRow && (
         <EntryDialog key={editRow.id} edit id={editRow.id} title="Edit purchase entry" action={saveIncoming} wide>
-          <IncomingFields places={places} today={todayIso} parties={activeSuppliers} types={activeTypes} items={priced(activeItems, "buy")} row={editRow} />
+          <IncomingFields trips={user.business.trips} places={places} today={todayIso} parties={activeSuppliers} types={activeTypes} items={priced(activeItems, "buy")} row={editRow} />
         </EntryDialog>
       )}
       <FilterBar
         excelKind="incoming"
-        searchPlaceholder="Search bill, truck, driver, supplier, item…"
+        searchPlaceholder="Search bill, supplier, item, vehicle…"
         filters={[
           { key: "party", label: "suppliers", options: suppliers.map((c) => ({ value: String(c.id), label: c.name })) },
           { key: "item", label: "items", options: items.map((i) => ({ value: String(i.id), label: i.name })) },
@@ -104,7 +105,7 @@ async function Content({ searchParams }: { searchParams: Promise<Record<string, 
         <Kpi label="Freight" value={money(freight)} icon={<Truck />} accent="orange" />
         <Kpi label="Total cost" value={money(goods + freight)} icon={<IndianRupee />} accent="violet" />
       </KpiGrid>
-      <Panel title="Incoming by month" description="Goods value by supplier state" className="mb-5">
+      <Panel title="Purchases by month" description="Goods value by supplier state" className="mb-5">
         <BarTrend data={chart.data} series={chart.groups.map((g, i) => ({ key: g, color: seriesColor(i) }))} stacked />
       </Panel>
       <RecordList count={rows.length} empty="No purchase entries match.">

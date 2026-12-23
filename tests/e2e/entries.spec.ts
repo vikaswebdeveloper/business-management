@@ -24,7 +24,7 @@ test("create, validate, edit, print and delete a delivery", async ({ page, conte
   await choose(page, dialog.getByLabel("Item 2"), "Cotton Yarn");
   await dialog.getByLabel("Quantity 2").fill("2");
   await expect(dialog.locator("[data-total]")).toHaveText("₹1,380.00");
-  await dialog.getByLabel("Truck number").fill("GJ-05-E2E-1");
+  await dialog.getByLabel("Vehicle number").fill("GJ-05-E2E-1");
   await dialog.getByLabel("Driver name").fill("Test Driver");
   await dialog.getByLabel(/Challan/).fill("E2E-1");
   await dialog.getByRole("button", { name: "Save" }).click();
@@ -53,7 +53,7 @@ test("create, validate, edit, print and delete a delivery", async ({ page, conte
   await page.goto("/outgoing");
   const printRow = page.locator("[data-record]").filter({ hasText: "E2E-1" }).first();
   await openCard(printRow);
-  const [popup] = await Promise.all([context.waitForEvent("page"), printRow.locator("a[aria-label='Print challan']").click()]);
+  const [popup] = await Promise.all([context.waitForEvent("page"), printRow.locator("a[aria-label='Print invoice']").click()]);
   await popup.waitForLoadState();
   await expect(popup.getByText("Amount in words")).toBeVisible();
   await expect(popup.getByText("Rupees One Thousand Thirty Five Only")).toBeVisible();

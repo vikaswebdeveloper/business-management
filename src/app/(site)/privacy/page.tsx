@@ -1,11 +1,15 @@
 import type { Metadata } from "next";
 import { LegalLayout, LegalSection, PageHero } from "@/components/site/blocks";
 import { SITE } from "@/lib/site";
+import { getSiteInfo } from "@/lib/site-settings";
 
-export const metadata: Metadata = {
-  title: "Privacy policy",
-  description: `How ${SITE.name} handles your information: what is stored, why, who can see it and your choices.`,
-};
+export async function generateMetadata(): Promise<Metadata> {
+  const info = await getSiteInfo();
+  return {
+    title: "Privacy policy",
+    description: `How ${info.name} handles your information: what is stored, why, who can see it and your choices.`,
+  };
+}
 
 const SECTIONS = [
   { n: 1, title: "Who we are" },
@@ -19,14 +23,15 @@ const SECTIONS = [
   { n: 9, title: "Changes and support" },
 ];
 
-export default function PrivacyPage() {
+export default async function PrivacyPage() {
+  const info = await getSiteInfo();
   return (
     <>
-      <PageHero eyebrow="Legal" title="Privacy policy" description={`Last updated ${SITE.updated}. This explains in plain words what ${SITE.name} stores and why.`} />
+      <PageHero title="Privacy policy" description={`Last updated ${SITE.updated}. This explains in plain words what ${info.name} stores and why.`} />
       <LegalLayout sections={SECTIONS}>
         <LegalSection n={1} title="Who we are">
           <p>
-            {SITE.name} is a business management application used by transport and trading businesses. The business that uses it (the &quot;owner&quot;) decides what information is entered. We act to store and process that information for the owner. Contact details are at the end of this page.
+            {info.name} is a business management application used by small and growing businesses. The business that uses it (the &quot;owner&quot;) decides what information is entered. We, {info.legalName || info.name}, store and process that information for the owner. Contact details are at the end of this page.
           </p>
         </LegalSection>
 
@@ -34,16 +39,25 @@ export default function PrivacyPage() {
           <p>The application stores only what is needed to run the business:</p>
           <ul>
             <li>
-              <strong>Account details:</strong> name, username, role (owner or staff) and a password that is stored only as a one-way hash. We cannot read passwords.
+              <strong>Account details:</strong> name, email address, role (administrator, owner or staff) and a password that is stored only as a one-way hash. We cannot read passwords.
             </li>
             <li>
-              <strong>Business records entered by your team:</strong> clients and suppliers (name, phone, city, address, balances), products and prices, purchases, deliveries, trucks and drivers named on entries, payments, cheques, expenses, staff payments, returns and stock adjustments.
+              <strong>Business records entered by your team:</strong> clients and suppliers (name, phone, city, address, balances), products and prices, sales and orders, purchases, vehicles and drivers if trips are turned on, payments, cheques, expenses, staff payments, returns and stock adjustments.
             </li>
             <li>
               <strong>Activity log:</strong> who added, changed or deleted a record, when, and the old and new values.
             </li>
             <li>
-              <strong>Security records:</strong> sign-in sessions and failed sign-in attempts (the username tried and the network address) so that guessing passwords can be blocked.
+              <strong>Plan payments:</strong> the plan bought, the amount, the dates it covers and the Razorpay order and payment numbers. Card, UPI and bank details are handled by Razorpay and never reach us.
+            </li>
+            <li>
+              <strong>Email record:</strong> for each email we send you (confirming your email, resetting a password) we keep the address, subject, type, time and whether it was delivered, so we can help if one does not arrive. The text of the email is not kept.
+            </li>
+            <li>
+              <strong>Messages you send us</strong> from the Support page: your name, contact details and message.
+            </li>
+            <li>
+              <strong>Security records:</strong> sign-in sessions and failed sign-in attempts (the email tried and the network address) so that guessing passwords can be blocked.
             </li>
           </ul>
         </LegalSection>
@@ -67,7 +81,10 @@ export default function PrivacyPage() {
         <LegalSection n={5} title="Who can see your data">
           <ul>
             <li>
-              <strong>People in your business:</strong> the owner sees everything; staff see only the entry screens they are allowed to use.
+              <strong>People in your account:</strong> the administrator sees all their businesses; a business owner sees everything in that one business; staff see only the entry screens they are allowed to use.
+            </li>
+            <li>
+              <strong>Us, the service provider:</strong> our platform screens show only what is needed to run the service: your account name, plan, payments, the logins and businesses you have, the emails we sent you and the messages you sent us. They do not show your sales, purchases, clients, stock or any other business entries.
             </li>
             <li>
               <strong>Service providers</strong> that host the application and its database, only to run the service, under their own security commitments.
@@ -83,7 +100,7 @@ export default function PrivacyPage() {
           <ul>
             <li>Encrypted connections (HTTPS) and an encrypted connection to the database.</li>
             <li>Passwords hashed with a strong, slow algorithm; strong password rules; lock-out after repeated wrong attempts.</li>
-            <li>Separate owner and staff permissions, checked on the server for every action.</li>
+            <li>Separate administrator, owner and staff permissions, checked on the server for every action; each business&apos;s data is kept apart.</li>
             <li>Security headers, input checks and an activity log of every change.</li>
           </ul>
           <p>No system is perfectly secure, but we work to keep the risk as low as reasonably possible.</p>
@@ -106,10 +123,10 @@ export default function PrivacyPage() {
         <LegalSection n={9} title="Changes and support">
           <p>
             We may update this policy and will change the date above when we do. For questions or requests write to{" "}
-            <a className="font-medium text-primary hover:underline" href={`mailto:${SITE.email}`}>
-              {SITE.email}
+            <a className="font-medium text-primary hover:underline" href={`mailto:${info.email}`}>
+              {info.email}
             </a>{" "}
-            or call {SITE.phone}.
+            or call {info.phone}.
           </p>
           <p className="text-xs">This page is a plain-language summary and is not legal advice. Please have it reviewed for your own business and location before relying on it.</p>
         </LegalSection>

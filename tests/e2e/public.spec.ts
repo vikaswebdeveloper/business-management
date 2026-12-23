@@ -3,7 +3,7 @@ import { expect, test } from "@playwright/test";
 const PUBLIC = [
   { path: "/", h1: /accounts do themselves/i, title: /Business Manager/ },
   { path: "/features", h1: /Simple to use every day/i, title: /Features/ },
-  { path: "/about", h1: /Accounting for transport businesses/i, title: /About us/ },
+  { path: "/about", h1: /Running a business should not need an accountant/i, title: /About us/ },
   { path: "/getting-started", h1: /Your first day, in six steps/i, title: /Getting started/ },
   { path: "/help", h1: /Help and frequently asked questions/i, title: /Help and FAQ/ },
   { path: "/whats-new", h1: /Updates and improvements/i, title: /What's new/ },
@@ -98,7 +98,7 @@ test.describe("public website (signed out)", () => {
     await expect(page.getByRole("navigation", { name: "Feature groups" })).toBeVisible();
     await expect(page.getByRole("heading", { name: "Before and after" })).toBeVisible();
     await page.goto("/about");
-    await expect(page.getByRole("heading", { name: /Made for everyone who touches a trip/ })).toBeVisible();
+    await expect(page.getByRole("heading", { name: /Made for everyone in the business/ })).toBeVisible();
     await expect(page.getByText("Our promise is simple")).toBeVisible();
     await page.goto("/help");
     await expect(page.getByRole("navigation", { name: "Help topics" })).toBeVisible();
@@ -116,7 +116,7 @@ test.describe("public website (signed out)", () => {
     await page.goto("/whats-new");
     const versions = await page.locator("main ol > li span").filter({ hasText: /^Version/ }).allTextContents();
     expect(versions.length).toBeGreaterThanOrEqual(5);
-    expect(versions[0]).toBe("Version 0.6");
+    expect(versions[0]).toBe("Version 1.1");
     await expect(page.getByText("Latest", { exact: true })).toBeVisible();
   });
 
@@ -150,7 +150,7 @@ test.describe("public website (signed out)", () => {
 
   test("home: the Log in button leads to the login page, which links back home", async ({ page }) => {
     await page.goto("/");
-    await page.getByRole("link", { name: /Log in to your account/ }).click();
+    await page.locator("header").getByRole("link", { name: "Log in" }).first().click();
     await expect(page).toHaveURL(/\/login$/);
     await expect(page.getByRole("navigation", { name: "Main" })).toBeVisible(); // same navbar on the login page
     await page.getByRole("link", { name: /Back to home/ }).click();
@@ -159,11 +159,16 @@ test.describe("public website (signed out)", () => {
 
   test("home has the main sections", async ({ page }) => {
     await page.goto("/");
-    for (const t of [/Everything a transport business needs/, /From the road to the report/, /Know which truck carried what/, /Built to keep your business data safe/, /Ready to simplify your accounts/]) {
+    for (const t of [/Everything for the daily work of a business/, /Up and running in three steps/, /See every order and what is still pending/, /Built to keep your business data safe/, /Ready to simplify your business/]) {
       await expect(page.getByRole("heading", { name: t })).toBeVisible();
     }
-    await page.getByRole("link", { name: "How it works" }).first().click();
+    await page.getByRole("link", { name: "See how it works" }).click();
     await expect(page).toHaveURL(/#how-it-works/);
+    // nothing on the public site is about trucks any more
+    for (const path of ["/", "/features", "/about", "/getting-started", "/pricing"]) {
+      await page.goto(path);
+      await expect(page.locator("main")).not.toContainText(/truck/i);
+    }
   });
 
   test("FAQ items open and close", async ({ page }) => {

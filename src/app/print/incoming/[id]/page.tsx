@@ -41,7 +41,7 @@ async function Content({ params }: { params: Promise<{ id: string }> }) {
           ["Bill no.", doc.billNo ?? `#${doc.id}`],
           ["Date", fmtDate(doc.date)],
           ["Type", doc.type?.name ?? "-"],
-          ["Truck", doc.truckNo ?? "-"],
+          ["Vehicle", doc.truckNo ?? "-"],
           ["Driver", doc.driverName ?? "-"],
           ["Route", doc.fromPlace || doc.toPlace ? `${doc.fromPlace ?? "?"} to ${doc.toPlace ?? "?"}` : "-"],
         ]}

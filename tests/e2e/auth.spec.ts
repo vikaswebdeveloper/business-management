@@ -14,7 +14,7 @@ test.describe("signed out", () => {
     await page.fill("#username", "owner");
     await page.fill("#password", "wrong-password");
     await page.click("button[type=submit]");
-    await expect(page.locator("p[role=alert]")).toHaveText("Wrong username or password");
+    await expect(page.locator("p[role=alert]")).toHaveText("Wrong email or password");
     await expect(page.locator("#username")).toHaveValue("owner");
   });
 
@@ -25,20 +25,20 @@ test.describe("signed out", () => {
 });
 
 test.describe("owner", () => {
-  test("sees 4 groups and 16 links", async ({ page }) => {
+  test("sees 4 groups and 12 links", async ({ page }) => {
     await page.goto("/dashboard");
     const nav = page.locator("aside nav");
-    await expect(nav.locator("a")).toHaveCount(16);
-    await expect(nav.getByText(/^(Overview|Operations|Accounts|Admin)$/)).toHaveCount(4);
+    await expect(nav.locator("a")).toHaveCount(12);
+    await expect(nav.getByText(/^(Overview|Buy and sell|Products|People and accounts)$/)).toHaveCount(4);
   });
 });
 
 test.describe("staff", () => {
   test.use({ storageState: STAFF_STATE });
 
-  test("menu has 8 links", async ({ page }) => {
+  test("menu has 7 links", async ({ page }) => {
     await page.goto("/outgoing");
-    await expect(page.locator("aside nav a")).toHaveCount(8);
+    await expect(page.locator("aside nav a")).toHaveCount(7);
   });
 
   test("owner pages redirect to outgoing", async ({ page }) => {

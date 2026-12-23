@@ -1,4 +1,4 @@
-import { ChevronDown, TrendingUp, Truck } from "lucide-react";
+import { ChevronDown, ShoppingBag, TrendingUp } from "lucide-react";
 
 const BARS = [46, 62, 54, 78, 66, 90];
 const MONTHS = ["Jun", "Jul", "Aug", "Sep", "Oct", "Nov"];
@@ -32,7 +32,7 @@ export function DashboardPreview() {
           <div className="rounded-xl border bg-background/60 p-3">
             <div className="flex items-center justify-between text-xs">
               <span className="font-medium">Sales by month</span>
-              <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/12 px-1.5 py-0.5 font-semibold text-emerald-700 dark:text-emerald-400">
+              <span className="inline-flex items-center gap-1 font-semibold text-emerald-700 dark:text-emerald-400">
                 <TrendingUp className="size-3" /> 12.4%
               </span>
             </div>
@@ -51,7 +51,7 @@ export function DashboardPreview() {
               <div className="min-w-0 flex-1">
                 <div className="text-sm font-semibold">Patel Fashion House</div>
                 <div className="mt-0.5 flex items-center gap-1 text-[11px] text-muted-foreground">
-                  <Truck className="size-3" /> GJ-05-BX-4521 · Ramesh Yadav · Surat → Navsari
+                  <ShoppingBag className="size-3" /> 26 Nov 2026 · 3 items · Delivered
                 </div>
               </div>
               <div className="text-sm font-semibold tabular-nums">₹49,215</div>

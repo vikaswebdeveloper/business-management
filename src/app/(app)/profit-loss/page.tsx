@@ -34,24 +34,24 @@ async function Content({ searchParams }: { searchParams: Promise<Record<string, 
     getExpenseByCategory(range, false),
   ]);
   const pct = (n: number) => (s.sales > 0 ? `${((n / s.sales) * 100).toFixed(0)}% of sales` : undefined);
-  const costs = s.expenses + s.staff;
+  const costs = s.freight + s.stockLoss + s.expenses + s.staff;
   const lossText = "text-red-600 dark:text-red-400";
 
   return (
     <>
-      <PageHeader title="Profit & Loss" description="Sales minus purchases, expenses and staff costs for the selected period.">
+      <PageHeader title="Profit & Loss" description="What you earned in the selected period: sales, less what the goods sold cost you, less every running cost.">
         <DateRangeFilter from={toISODate(range.from)} to={toISODate(range.to)} today={toISODate(today)} />
         <ExcelLink kind="profit-loss" />
       </PageHeader>
       <KpiGrid>
         <Kpi label="Sales" value={money(s.sales)} icon={<ShoppingCart />} accent="blue" />
         <Kpi label="Gross profit" value={money(s.grossProfit)} sub={pct(s.grossProfit)} icon={<TrendingUp />} accent={s.grossProfit >= 0 ? "green" : "red"} tone={s.grossProfit < 0 ? "bad" : undefined} />
-        <Kpi label="Expenses + staff" value={money(costs)} sub={pct(costs)} icon={<Receipt />} accent="orange" />
+        <Kpi label="Running costs" value={money(costs)} sub={pct(costs)} icon={<Receipt />} accent="orange" />
         <Kpi label="Net profit" value={money(s.netProfit)} sub={pct(s.netProfit)} icon={<Calculator />} accent={s.netProfit >= 0 ? "green" : "red"} tone={s.netProfit < 0 ? "bad" : undefined} />
       </KpiGrid>
       <Panel title="Sales, costs and profit" description="Month by month" className="mb-5">
         <LineTrend
-          data={monthly.map((m) => ({ month: m.month, Sales: m.sales, "Total costs": m.purchases + m.expenses, "Net profit": m.profit }))}
+          data={monthly.map((m) => ({ month: m.month, Sales: m.sales, "Total costs": m.cogs + m.expenses, "Net profit": m.profit }))}
           series={[{ key: "Sales" }, { key: "Total costs" }, { key: "Net profit", color: "var(--series-3)" }]}
         />
       </Panel>
@@ -61,17 +61,39 @@ async function Content({ searchParams }: { searchParams: Promise<Record<string, 
             <Table>
               <TableBody>
                 <TableRow>
-                  <TableCell>Sales (goods delivered{s.salesReturns ? `, less returns ${money(s.salesReturns)}` : ""})</TableCell>
+                  <TableCell>Sales</TableCell>
+                  <TableCell className="text-right tabular-nums">{money(s.grossSales)}</TableCell>
+                </TableRow>
+                {s.salesReturns !== 0 && (
+                  <TableRow>
+                    <TableCell className="text-muted-foreground">Less: returns from clients</TableCell>
+                    <TableCell className="text-right tabular-nums">{money(s.salesReturns)}</TableCell>
+                  </TableRow>
+                )}
+                <TableRow>
+                  <TableCell className="font-medium">Net sales</TableCell>
                   <TableCell className="text-right font-medium tabular-nums">{money(s.sales)}</TableCell>
                 </TableRow>
-                <TableRow>
-                  <TableCell className="text-muted-foreground">Less: purchases + freight</TableCell>
-                  <TableCell className="text-right tabular-nums">{money(s.purchases)}</TableCell>
+                <TableRow data-pl-row="cogs">
+                  <TableCell className="text-muted-foreground">Less: cost of goods sold</TableCell>
+                  <TableCell className="text-right tabular-nums">{money(s.cogs)}</TableCell>
                 </TableRow>
                 <TableRow className="bg-muted/40">
                   <TableCell className="font-semibold">Gross profit</TableCell>
                   <TableCell className={cn("text-right font-semibold tabular-nums", s.grossProfit < 0 && lossText)}>{money(s.grossProfit)}</TableCell>
                 </TableRow>
+                {s.freight !== 0 && (
+                  <TableRow>
+                    <TableCell className="text-muted-foreground">Less: freight on purchases</TableCell>
+                    <TableCell className="text-right tabular-nums">{money(s.freight)}</TableCell>
+                  </TableRow>
+                )}
+                {s.stockLoss !== 0 && (
+                  <TableRow>
+                    <TableCell className="text-muted-foreground">{s.stockLoss > 0 ? "Less: damaged or missing stock" : "Add: extra stock found"}</TableCell>
+                    <TableCell className="text-right tabular-nums">{money(Math.abs(s.stockLoss))}</TableCell>
+                  </TableRow>
+                )}
                 {cats.map((c) => (
                   <TableRow key={c.name}>
                     <TableCell className="text-muted-foreground">Less: {c.name}</TableCell>
@@ -89,9 +111,10 @@ async function Content({ searchParams }: { searchParams: Promise<Record<string, 
               </TableBody>
             </Table>
           </TableWrap>
-          <p className="px-2 pt-3 text-xs text-muted-foreground sm:px-0">
-            This is a purchase-basis statement: all goods bought in the period count as cost. It can be switched to
-            cost-of-goods-sold once the client confirms how they want it.
+          <p className="px-2 pt-3 text-xs leading-relaxed text-muted-foreground sm:px-0">
+            Cost of goods sold is what the goods you sold cost to buy, at their average purchase price. Goods you bought but have not sold
+            yet are stock, not a cost: in this period you bought {money(s.purchases)} (after returns to suppliers, with freight).
+            Payments received and made do not change profit; they change balances.
           </p>
         </Panel>
         <Panel title="Monthly breakdown" contentClassName="px-0 md:px-2 lg:px-4">
@@ -101,8 +124,8 @@ async function Content({ searchParams }: { searchParams: Promise<Record<string, 
                 <TableRow>
                   <TableHead>Month</TableHead>
                   <TableHead className="text-right">Sales</TableHead>
-                  <TableHead className="text-right">Purchases</TableHead>
-                  <TableHead className="text-right">Expenses</TableHead>
+                  <TableHead className="text-right">Cost of goods</TableHead>
+                  <TableHead className="text-right">Other costs</TableHead>
                   <TableHead className="text-right">Profit</TableHead>
                 </TableRow>
               </TableHeader>
@@ -111,7 +134,7 @@ async function Content({ searchParams }: { searchParams: Promise<Record<string, 
                   <TableRow key={m.month}>
                     <TableCell>{m.month}</TableCell>
                     <TableCell className="text-right tabular-nums">{money(m.sales)}</TableCell>
-                    <TableCell className="text-right tabular-nums">{money(m.purchases)}</TableCell>
+                    <TableCell className="text-right tabular-nums">{money(m.cogs)}</TableCell>
                     <TableCell className="text-right tabular-nums">{money(m.expenses)}</TableCell>
                     <TableCell className={cn("text-right font-medium tabular-nums", m.profit < 0 && lossText)}>{money(m.profit)}</TableCell>
                   </TableRow>

@@ -6,6 +6,7 @@ import { fresh } from "@/lib/request";
 import { getStock } from "@/lib/queries";
 import { money, money2, qty } from "@/lib/money";
 import { PageHeader, Panel, Kpi, KpiGrid, EmptyRow, TableWrap } from "@/components/layout/page";
+import { SectionTabs } from "@/components/layout/section-tabs";
 import { ExcelLink } from "@/components/layout/export-actions";
 import { Loading } from "@/components/layout/loading";
 import { BarTrend } from "@/components/charts/charts";
@@ -38,9 +39,10 @@ async function Content() {
 
   return (
     <>
+      <SectionTabs section="stock" active="/stock" />
       <PageHeader
         title="Stock"
-        description="Current stock in the Surat godown. Calculated automatically: incoming − outgoing (no manual editing)."
+        description="Current stock of every product, worked out from purchases, sales, returns and adjustments. Nobody edits stock by hand."
       >
         <ExcelLink kind="stock" />
       </PageHeader>

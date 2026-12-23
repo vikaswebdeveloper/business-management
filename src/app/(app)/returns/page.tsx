@@ -5,7 +5,7 @@ import { db } from "@/lib/db";
 import { requireUser, isOwner } from "@/lib/auth";
 import { requestRange } from "@/lib/request";
 import { adjustmentWhere, returnWhere } from "@/lib/filters";
-import { pageInfo } from "@/lib/paginate";
+import { pagedRows } from "@/lib/paged";
 import { getItems, getParties, num, priced } from "@/lib/queries";
 import { fmtDate, toISODate } from "@/lib/dates";
 import { money, qty } from "@/lib/money";
@@ -99,22 +99,23 @@ type TabProps = {
 
 async function ReturnsTab({ sp, range, owner, editId, todayIso, path }: TabProps) {
   const where = returnWhere(sp, range);
-  const total = await db.returnDoc.count({ where });
-  const info = pageInfo(total, sp);
-  const [rows, fromClients, toSuppliers, parties, items, editRow] = await Promise.all([
-    db.returnDoc.findMany({
-      where,
-      orderBy: [{ date: "desc" }, { id: "desc" }],
-      skip: info.skip,
-      take: info.take,
-      include: { party: true, lines: { include: { item: true } } },
-    }),
+  const [paged, fromClients, toSuppliers, parties, items, editRow] = await Promise.all([
+    pagedRows(sp, () => db.returnDoc.count({ where }), (skip, take) =>
+      db.returnDoc.findMany({
+        where,
+        orderBy: [{ date: "desc" }, { id: "desc" }],
+        skip,
+        take,
+        include: { party: true, lines: { include: { item: true } } },
+      })),
     db.returnDoc.aggregate({ where: { AND: [where, { direction: "FROM_CLIENT" }] }, _sum: { amount: true }, _count: true }),
     db.returnDoc.aggregate({ where: { AND: [where, { direction: "TO_SUPPLIER" }] }, _sum: { amount: true }, _count: true }),
     getParties(undefined, { includeInactive: true }),
     getItems({ includeInactive: true }),
     Number.isFinite(editId) ? db.returnDoc.findUnique({ where: { id: editId }, include: { lines: true } }) : Promise.resolve(null),
   ]);
+  const { rows, info } = paged;
+  const total = info.total;
   const fc = num(fromClients._sum.amount);
   const ts = num(toSuppliers._sum.amount);
   const change = ts - fc;
@@ -186,20 +187,20 @@ async function ReturnsTab({ sp, range, owner, editId, todayIso, path }: TabProps
 
 async function AdjustmentsTab({ sp, range, owner, editId, todayIso, path }: TabProps) {
   const where = adjustmentWhere(sp, range);
-  const total = await db.stockAdjustment.count({ where });
-  const info = pageInfo(total, sp);
-  const [rows, byReason, items, editRow] = await Promise.all([
-    db.stockAdjustment.findMany({
-      where,
-      orderBy: [{ date: "desc" }, { id: "desc" }],
-      skip: info.skip,
-      take: info.take,
-      include: { item: true, createdBy: true },
-    }),
+  const [paged, byReason, items, editRow] = await Promise.all([
+    pagedRows(sp, () => db.stockAdjustment.count({ where }), (skip, take) =>
+      db.stockAdjustment.findMany({
+        where,
+        orderBy: [{ date: "desc" }, { id: "desc" }],
+        skip,
+        take,
+        include: { item: true, createdBy: true },
+      })),
     db.stockAdjustment.groupBy({ by: ["reason"], where, _count: true }),
     getItems({ includeInactive: true }),
     Number.isFinite(editId) ? db.stockAdjustment.findUnique({ where: { id: editId } }) : Promise.resolve(null),
   ]);
+  const { rows, info } = paged;
   const count = (r: string) => byReason.find((x) => x.reason === r)?._count ?? 0;
   return (
     <>

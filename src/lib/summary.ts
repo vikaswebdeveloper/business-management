@@ -23,11 +23,28 @@ export async function latestActiveDay(): Promise<Date | null> {
 /** With no date in the link, a day view opens on today, or on the latest active day when today has no entries yet. */
 export async function withDefaultDay(sp: SP): Promise<SP> {
   if (sp.date || sp.mode === "month") return sp;
-  const today = todayDate();
-  const [o, i] = await Promise.all([db.outgoing.count({ where: { date: today } }), db.incoming.count({ where: { date: today } })]);
-  if (o + i > 0) return sp;
+  // the latest day up to today with a sale or purchase: today itself when today has entries
   const last = await latestActiveDay();
-  return last ? { ...sp, date: toISODate(last) } : sp;
+  if (!last || last.getTime() === todayDate().getTime()) return sp;
+  return { ...sp, date: toISODate(last) };
+}
+
+/**
+ * The report for the period in the link, in one database round trip in the usual case: when no date is given, today's
+ * report is fetched at the same time as the latest active day, and only fetched again for an earlier day when today
+ * has no entries yet.
+ */
+export async function getDefaultedReport(raw: SP) {
+  if (raw.date || raw.mode === "month") {
+    const p = summaryParams(raw);
+    return { sp: raw, p, report: await getPeriodReport(p.range) };
+  }
+  const todayParams = summaryParams(raw);
+  const [last, todayReport] = await Promise.all([latestActiveDay(), getPeriodReport(todayParams.range)]);
+  if (!last || last.getTime() === todayParams.date.getTime()) return { sp: raw, p: todayParams, report: todayReport };
+  const sp = { ...raw, date: toISODate(last) };
+  const p = summaryParams(sp);
+  return { sp, p, report: await getPeriodReport(p.range) };
 }
 
 export function summaryParams(sp: SP): SummaryParams {

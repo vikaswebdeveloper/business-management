@@ -1,1 +1,1 @@
-export type ActionState = { ok: boolean; error?: string; at?: number };
+export type ActionState = { ok: boolean; error?: string; at?: number; code?: "unverified" };

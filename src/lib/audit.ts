@@ -3,7 +3,8 @@ import type { Prisma } from "@/generated/prisma/client";
 
 type Json = Record<string, unknown>;
 
-type Tx = Prisma.TransactionClient;
+// works with the business-scoped client and with the plain client
+type Tx = { auditLog: unknown };
 
 const SKIP = new Set(["passwordHash", "createdAt", "createdById"]);
 
@@ -38,14 +39,17 @@ export async function audit(
     action: "CREATE" | "UPDATE" | "DELETE" | "ACTIVATE" | "DEACTIVATE" | "LOGIN" | "PASSWORD";
     entity: string;
     entityId?: number | null;
+    /** only needed with the plain client; the business-scoped client fills it in by itself */
+    businessId?: number | null;
     summary?: string | null;
     before?: string | null;
     after?: string | null;
   },
 ): Promise<void> {
-  await tx.auditLog.create({
+  await (tx as unknown as Prisma.TransactionClient).auditLog.create({
     data: {
       userId: entry.userId,
+      ...(entry.businessId !== undefined ? { businessId: entry.businessId } : {}),
       action: entry.action,
       entity: entry.entity,
       entityId: entry.entityId ?? null,

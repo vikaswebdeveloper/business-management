@@ -9,7 +9,7 @@
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
+  --font-sans: var(--font-app-sans), ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
   --font-mono: var(--font-geist-mono);
   --font-heading: var(--font-sans);
   --color-brand-2: var(--brand-2);
@@ -207,13 +207,53 @@
   * {
     @apply border-border outline-ring/50;
   }
+  /* everything you can click shows the hand cursor; things that are switched off show "not allowed" */
+  a[href],
+  button,
+  summary,
+  select,
+  label[for],
+  [role="button"],
+  [role="tab"],
+  [role="link"],
+  [role="menuitem"],
+  [role="option"],
+  [role="checkbox"],
+  [role="switch"],
+  [role="combobox"],
+  input[type="checkbox"],
+  input[type="radio"],
+  input[type="file"],
+  input[type="submit"],
+  input[type="button"] {
+    cursor: pointer;
+  }
+  button:disabled,
+  [aria-disabled="true"],
+  [data-disabled],
+  input:disabled,
+  select:disabled {
+    cursor: not-allowed;
+  }
   html {
     @apply font-sans;
-    font-size: 15px;
+    /* 16px on phones: easier to read, and iPhones do not zoom into a field when you tap it. 15px on bigger screens. */
+    font-size: 16px;
+    text-rendering: optimizeLegibility;
     background: var(--background);
   }
   body {
     @apply bg-background text-foreground;
+  }
+  @media (min-width: 768px) {
+    html {
+      font-size: 15px;
+    }
+  }
+  h1,
+  h2,
+  h3 {
+    letter-spacing: -0.02em;
   }
 }
 

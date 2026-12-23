@@ -133,3 +133,48 @@ export function ageBills(
     oldestOverdueDays: oldest,
   };
 }
+
+// ------------------------------------------------------------------ cost of goods sold
+
+export type CostBasis = { itemId: number; fallback: number };
+export type Bought = { itemId: number; qty: number; amount: number };
+
+/**
+ * Weighted average purchase cost of each item: everything paid for it divided by everything bought.
+ * An item that was never bought uses its purchase price from the price list (`fallback`).
+ */
+export function averageCosts(items: CostBasis[], bought: Bought[]): Map<number, number> {
+  const b = new Map(bought.map((x) => [x.itemId, x]));
+  const out = new Map<number, number>();
+  for (const it of items) {
+    const row = b.get(it.itemId);
+    out.set(it.itemId, row && row.qty > 0 ? row.amount / row.qty : it.fallback);
+  }
+  return out;
+}
+
+export type QtyMoves = {
+  /** quantity sold to clients */
+  sold: { itemId: number; qty: number }[];
+  /** quantity clients sent back (goes back into stock, so it was not really sold) */
+  returnedByClients: { itemId: number; qty: number }[];
+  /** stock adjustments, signed: damage and shortage are negative, excess found is positive */
+  adjusted: { itemId: number; qty: number }[];
+};
+
+/**
+ * Cost of goods sold and stock loss, valued at average purchase cost.
+ *  - cogs: what the goods that left through sales cost to buy (less what clients returned)
+ *  - stockLoss: what damaged or missing goods cost, less extra goods found (negative = gain)
+ * Rounded to paise.
+ */
+export function costOfSales(cost: Map<number, number>, m: QtyMoves): { cogs: number; stockLoss: number } {
+  const at = (id: number) => cost.get(id) ?? 0;
+  let cogs = 0;
+  for (const s of m.sold) cogs += s.qty * at(s.itemId);
+  for (const r of m.returnedByClients) cogs -= r.qty * at(r.itemId);
+  let stockLoss = 0;
+  for (const a of m.adjusted) stockLoss -= a.qty * at(a.itemId);
+  const r2 = (n: number) => Math.round(n * 100) / 100 + 0;
+  return { cogs: r2(cogs), stockLoss: r2(stockLoss) };
+}

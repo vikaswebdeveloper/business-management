@@ -42,7 +42,7 @@ test.describe("record cards", () => {
     const card = page.locator("[data-record]").first();
     await openCard(card);
     await expect(card.getByText("Items", { exact: true })).toBeVisible();
-    await expect(card.locator("a[aria-label='Print challan']")).toBeVisible();
+    await expect(card.locator("a[aria-label='Print invoice']")).toBeVisible();
     await expect(card.locator("a[aria-label=Edit]")).toBeVisible();
   });
 
@@ -68,7 +68,7 @@ test.describe("record cards", () => {
     await page.goto("/outgoing");
     const card = page.locator("[data-record]").first();
     await openCard(card);
-    await expect(card.locator("a[aria-label='Print challan']")).toBeVisible();
+    await expect(card.locator("a[aria-label='Print invoice']")).toBeVisible();
     await expect(card.locator("a[aria-label=Edit]")).toHaveCount(0);
     await expect(card.locator("[aria-label=Delete]")).toHaveCount(0);
     await ctx.close();

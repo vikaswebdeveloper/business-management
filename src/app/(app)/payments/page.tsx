@@ -5,7 +5,7 @@ import { db } from "@/lib/db";
 import { requireUser, isOwner } from "@/lib/auth";
 import { requestRange } from "@/lib/request";
 import { notBounced, paymentWhere } from "@/lib/filters";
-import { pageInfo } from "@/lib/paginate";
+import { pagedRows } from "@/lib/paged";
 import { getOptions, getParties, getPaymentBreakdown, getPendingCheques, num } from "@/lib/queries";
 import { monthsBetween, monthLabel, startOfMonth, fmtDate, toISODate } from "@/lib/dates";
 import { money } from "@/lib/money";
@@ -41,18 +41,17 @@ async function Content({ searchParams }: { searchParams: Promise<Record<string, 
   const user = await requireUser();
   const owner = isOwner(user);
   const where = paymentWhere(sp, range);
-  const total = await db.payment.count({ where });
-  const info = pageInfo(total, sp);
   const editId = owner && typeof sp.edit === "string" ? Number.parseInt(sp.edit, 10) : NaN;
 
-  const [rows, inAgg, outAgg, chartRows, pending, parties, modes, terms, byMode, byTerm, editRow] = await Promise.all([
-    db.payment.findMany({
-      where,
-      orderBy: [{ date: "desc" }, { id: "desc" }],
-      skip: info.skip,
-      take: info.take,
-      include: { party: true, mode: true, term: true, createdBy: true },
-    }),
+  const [paged, inAgg, outAgg, chartRows, pending, parties, modes, terms, byMode, byTerm, editRow] = await Promise.all([
+    pagedRows(sp, () => db.payment.count({ where }), (skip, take) =>
+      db.payment.findMany({
+        where,
+        orderBy: [{ date: "desc" }, { id: "desc" }],
+        skip,
+        take,
+        include: { party: true, mode: true, term: true, createdBy: true },
+      })),
     db.payment.aggregate({ where: { AND: [where, notBounced, { direction: "IN" }] }, _sum: { amount: true } }),
     db.payment.aggregate({ where: { AND: [where, notBounced, { direction: "OUT" }] }, _sum: { amount: true } }),
     db.payment.findMany({ where: { AND: [where, notBounced] }, select: { date: true, amount: true, direction: true } }),
@@ -64,6 +63,8 @@ async function Content({ searchParams }: { searchParams: Promise<Record<string, 
     getPaymentBreakdown(range, "term"),
     Number.isFinite(editId) ? db.payment.findUnique({ where: { id: editId } }) : Promise.resolve(null),
   ]);
+  const { rows, info } = paged;
+  const total = info.total;
 
   const months = monthsBetween(range.from, range.to);
   const idx = new Map(months.map((m, i) => [m.getTime(), i]));

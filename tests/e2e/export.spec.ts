@@ -11,13 +11,13 @@ async function load(buf: Buffer) {
 test("delivery Excel matches the filtered page", async ({ page, request }) => {
   const qs = "from=2000-01-01&status=PENDING";
   await page.goto(`/outgoing?${qs}`);
-  const deliveries = rupees(await kpi(page, "Deliveries").textContent());
+  const deliveries = rupees(await kpi(page, "Sales").textContent());
   const sales = rupees(await kpi(page, "Sales value").textContent());
   const res = await request.get(`/export/outgoing?${qs}`);
   expect(res.status()).toBe(200);
   expect(res.headers()["content-type"]).toContain("spreadsheetml");
   const wb = await load(await res.body());
-  const ws = wb.getWorksheet("Deliveries")!;
+  const ws = wb.getWorksheet("Sales")!;
   let count = 0;
   let total = 0;
   ws.eachRow((row, n) => {

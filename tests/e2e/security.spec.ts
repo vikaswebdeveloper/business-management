@@ -27,7 +27,9 @@ test.describe("signed out", () => {
       expect(h["referrer-policy"]).toBe("strict-origin-when-cross-origin");
       expect(h["strict-transport-security"]).toContain("max-age=");
       expect(h["permissions-policy"]).toContain("camera=()");
-      expect(h["cross-origin-opener-policy"]).toBe("same-origin");
+      // popups are allowed so the bank pages opened by Razorpay Checkout can talk back
+      expect(h["cross-origin-opener-policy"]).toBe("same-origin-allow-popups");
+      expect(h["content-security-policy"]).toContain("script-src 'self' 'unsafe-inline' https://checkout.razorpay.com");
       expect(h["x-powered-by"]).toBeUndefined();
     }
   });
@@ -78,7 +80,7 @@ test.describe("signed out", () => {
     await page.fill("#username", "owner' OR '1'='1");
     await page.fill("#password", "' OR '1'='1");
     await page.click("button[type=submit]");
-    await expect(page.locator("p[role=alert]")).toHaveText("Wrong username or password");
+    await expect(page.locator("p[role=alert]")).toHaveText("Wrong email or password");
     await expect(page).toHaveURL(/\/login/);
   });
 });

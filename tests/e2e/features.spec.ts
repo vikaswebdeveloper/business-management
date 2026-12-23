@@ -117,7 +117,7 @@ test.describe("price list and routes", () => {
 
   test("routes and places are built from the trips", async ({ page }) => {
     await page.goto("/routes?from=2000-01-01");
-    await expect(page.getByRole("heading", { name: "Routes & places" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Trips" })).toBeVisible();
     await expect(page.locator("tbody tr").first()).toContainText("→");
     const trips = rupees(await kpi(page, "Trips").textContent());
     expect(trips).toBeGreaterThan(100);

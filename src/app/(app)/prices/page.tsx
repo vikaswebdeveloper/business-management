@@ -5,9 +5,12 @@ import { Percent, Tag, Tags } from "lucide-react";
 import { db } from "@/lib/db";
 import { isOwner, requireUser } from "@/lib/auth";
 import { fresh } from "@/lib/request";
-import { num } from "@/lib/queries";
+import { getBusiness, num } from "@/lib/queries";
+import { fmtDate, todayDate } from "@/lib/dates";
+import { SharePrices } from "@/components/layout/share-prices";
 import { money2, qty } from "@/lib/money";
 import { PageHeader, Panel, Kpi, KpiGrid, EmptyRow, TableWrap } from "@/components/layout/page";
+import { SectionTabs } from "@/components/layout/section-tabs";
 import { ExcelLink } from "@/components/layout/export-actions";
 import { Loading } from "@/components/layout/loading";
 import { buttonVariants } from "@/components/ui/button";
@@ -27,21 +30,33 @@ export default function Page() {
 async function Content() {
   await fresh();
   const user = await requireUser();
-  const items = await db.item.findMany({ where: { active: true }, orderBy: { name: "asc" } });
+  const [items, business] = await Promise.all([db.item.findMany({ where: { active: true }, orderBy: { name: "asc" } }), getBusiness()]);
   const rows = items.map((i) => {
     const sell = num(i.defaultRate);
     const buy = num(i.purchaseRate);
     return { id: i.id, name: i.name, unit: i.unit, sell, buy, margin: sell - buy, pct: sell > 0 ? ((sell - buy) / sell) * 100 : 0, low: num(i.lowStockLevel) };
   });
   const priced = rows.filter((r) => r.sell > 0);
+  // only selling prices go out: purchase prices and margins stay private
+  const shareText = [
+    `*${business.businessName}*`,
+    `Price list, ${fmtDate(todayDate())}`,
+    "",
+    ...priced.map((r) => `• ${r.name}: ${money2(r.sell)} per ${r.unit}`),
+    "",
+    business.phone ? `To order, call or WhatsApp ${business.phone}.` : "Reply to this message to order.",
+    "Prices may change without notice.",
+  ].join("\n");
   const avgPct = priced.length ? priced.reduce((s, r) => s + r.pct, 0) / priced.length : 0;
 
   return (
     <>
+      <SectionTabs section="stock" active="/prices" />
       <PageHeader
         title="Price list"
         description="The fixed prices used on every entry. Entries fill these in and lock them, so nobody types a wrong rate."
       >
+        {priced.length > 0 && <SharePrices text={shareText} />}
         <ExcelLink kind="prices" />
         {isOwner(user) && (
           <Link href="/settings?tab=items" className={cn(buttonVariants())}>

@@ -3,7 +3,7 @@ import type { Metadata } from "next";
 import { requireOwner } from "@/lib/auth";
 import { fresh } from "@/lib/request";
 import { getBusiness } from "@/lib/queries";
-import { getPeriodReport, summaryParams, withDefaultDay } from "@/lib/summary";
+import { getDefaultedReport } from "@/lib/summary";
 import { fmtDate } from "@/lib/dates";
 import { money2 } from "@/lib/money";
 import { PrintShell } from "@/components/print/print-shell";
@@ -21,9 +21,7 @@ export default function Page({ searchParams }: PageProps<"/print/summary">) {
 async function Content({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   await fresh();
   await requireOwner();
-  const sp = await withDefaultDay(await searchParams);
-  const p = summaryParams(sp);
-  const [r, business] = await Promise.all([getPeriodReport(p.range), getBusiness()]);
+  const [{ p, report: r }, business] = await Promise.all([getDefaultedReport(await searchParams), getBusiness()]);
   const s = r.summary;
   const th = "border border-neutral-300 bg-indigo-50 px-2 py-1.5 text-left text-xs font-semibold text-indigo-900 uppercase";
   const td = "border border-neutral-300 px-2 py-1.5";
@@ -48,22 +46,24 @@ async function Content({ searchParams }: { searchParams: Promise<Record<string, 
             <div className="mt-1 font-medium">{p.label}</div>
           </div>
         </div>
-        <div className="mt-4 grid grid-cols-3 gap-2">
+        <div className="mt-4 grid grid-cols-4 gap-2">
           {box("Sales", s.sales)}
-          {box("Purchases", s.purchases)}
-          {box("Expenses + staff", s.expenses + s.staff)}
+          {box("Cost of goods sold", s.cogs)}
+          {box("Gross profit", s.grossProfit)}
+          {box("Running costs", s.freight + s.stockLoss + s.expenses + s.staff)}
           {box("Net profit", s.netProfit)}
+          {box("Purchases", s.purchases)}
           {box("Cash received", r.payIn.total)}
           {box("Paid to suppliers", r.payOut.total)}
         </div>
-        <h2 className="mt-5 mb-1 text-sm font-semibold">Trips</h2>
+        <h2 className="mt-5 mb-1 text-sm font-semibold">Sales and purchases</h2>
         <table className="w-full border-collapse">
           <thead>
             <tr>
               <th className={th}>Date</th>
               <th className={th}>Type</th>
               <th className={th}>Party</th>
-              <th className={th}>Truck / driver</th>
+              <th className={th}>Vehicle / driver</th>
               <th className={th}>Route</th>
               <th className={`${th} text-right`}>Amount</th>
             </tr>
@@ -79,7 +79,7 @@ async function Content({ searchParams }: { searchParams: Promise<Record<string, 
             {r.trips.map((t) => (
               <tr key={`${t.kind}${t.id}`}>
                 <td className={td}>{fmtDate(t.date)}</td>
-                <td className={td}>{t.kind === "OUT" ? "Delivery" : "Purchase"}</td>
+                <td className={td}>{t.kind === "OUT" ? "Sale" : "Purchase"}</td>
                 <td className={td}>{t.party}</td>
                 <td className={td}>{[t.truckNo, t.driverName].filter(Boolean).join(" / ") || "-"}</td>
                 <td className={td}>{t.from || t.to ? `${t.from ?? "?"} to ${t.to ?? "?"}` : "-"}</td>

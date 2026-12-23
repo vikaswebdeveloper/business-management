@@ -1,4 +1,6 @@
 export const STAFF_HOME = "/outgoing";
+/** business setting that hides the dashboard's Get started checklist */
+export const SETUP_HIDDEN = "setupChecklistHidden";
 /** In production the cookie gets the __Host- prefix: browsers then refuse it unless it is Secure, path / and has no Domain. */
 export const SESSION_COOKIE =
   process.env.NODE_ENV === "production" && process.env.INSECURE_COOKIES !== "1" ? "__Host-bms_session" : "bms_session";
@@ -79,39 +81,70 @@ export const ENTITY_LABEL: Record<string, string> = {
   session: "Login",
 };
 
-export type NavItem = { href: string; label: string; icon: string; owner?: boolean };
+/** also: other pages reached through this entry's tabs; the entry stays highlighted on them */
+/** trips: only shown when the business records trips */
+export type NavItem = { href: string; label: string; icon: string; owner?: boolean; trips?: boolean; also?: string[] };
 export type NavGroup = { title: string; items: NavItem[] };
 
 export const NAV_GROUPS: NavGroup[] = [
-  { title: "Overview", items: [{ href: "/dashboard", label: "Dashboard", icon: "LayoutDashboard", owner: true }] },
+  { title: "Overview", items: [{ href: "/dashboard", label: "Dashboard", icon: "LayoutDashboard", owner: true, also: ["/summary"] }] },
   {
-    title: "Operations",
+    title: "Buy and sell",
     items: [
-      { href: "/incoming", label: "Product Incoming", icon: "ArrowDownToLine" },
-      { href: "/outgoing", label: "Product Outgoing", icon: "ArrowUpFromLine" },
-      { href: "/stock", label: "Stock", icon: "Boxes" },
-      { href: "/prices", label: "Price list", icon: "Tag" },
-      { href: "/routes", label: "Routes & places", icon: "Route" },
+      { href: "/outgoing", label: "Sales", icon: "ArrowUpFromLine" },
+      { href: "/incoming", label: "Purchases", icon: "ArrowDownToLine" },
       { href: "/payments", label: "Payments", icon: "Wallet" },
       { href: "/expenses", label: "Expenses", icon: "Receipt" },
-      { href: "/returns", label: "Returns & adjustments", icon: "Undo2" },
+      { href: "/returns", label: "Returns", icon: "Undo2" },
     ],
   },
   {
-    title: "Accounts",
+    title: "Products",
     items: [
-      { href: "/summary", label: "Daily summary", icon: "CalendarDays", owner: true },
-      { href: "/ledger", label: "Ledger (Khata)", icon: "BookOpen", owner: true },
-      { href: "/ageing", label: "Dues ageing", icon: "Hourglass", owner: true },
+      { href: "/stock", label: "Products & stock", icon: "Boxes", also: ["/prices"] },
+      { href: "/routes", label: "Trips", icon: "Route", trips: true },
+    ],
+  },
+  {
+    title: "People and accounts",
+    items: [
+      { href: "/ledger", label: "Clients & suppliers", icon: "BookOpen", owner: true, also: ["/ageing"] },
       { href: "/staff", label: "Staff", icon: "Users", owner: true },
       { href: "/profit-loss", label: "Profit & Loss", icon: "TrendingUp", owner: true },
-    ],
-  },
-  {
-    title: "Admin",
-    items: [
-      { href: "/activity", label: "Activity log", icon: "History", owner: true },
-      { href: "/settings", label: "Settings", icon: "Settings", owner: true },
+      { href: "/settings", label: "Settings", icon: "Settings", owner: true, also: ["/activity"] },
     ],
   },
 ];
+
+/** Titles of the pages that are reached through tabs (shown in the phone header). */
+export const TAB_PAGE_TITLES: Record<string, string> = {
+  "/summary": "Daily summary",
+  "/prices": "Price list",
+  "/ageing": "Dues ageing",
+  "/activity": "Activity log",
+};
+
+export const ADMIN_NAV: NavGroup[] = [
+  {
+    title: "Organisation",
+    items: [
+      { href: "/businesses", label: "Businesses", icon: "Building2" },
+      { href: "/billing", label: "Billing", icon: "CreditCard" },
+    ],
+  },
+];
+
+export const PLATFORM_NAV: NavGroup[] = [
+  {
+    title: "Platform",
+    items: [
+      { href: "/platform", label: "Customers", icon: "Building2" },
+      { href: "/platform/payments", label: "Payments", icon: "CreditCard" },
+      { href: "/platform/queries", label: "Messages", icon: "MessageSquare" },
+      { href: "/platform/emails", label: "Emails", icon: "Mail" },
+      { href: "/platform/settings", label: "Site settings", icon: "Settings" },
+    ],
+  },
+];
+
+export const ROLE_LABEL: Record<string, string> = { PLATFORM: "Platform owner", ADMIN: "Administrator", OWNER: "Business owner", STAFF: "Staff" };

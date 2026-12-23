@@ -6,17 +6,28 @@ import { useEffect, useState } from "react";
 import { BriefcaseBusiness, Menu } from "lucide-react";
 import { ThemeToggle } from "@/components/layout/theme-toggle";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
-import { NAV_LINKS, SITE } from "@/lib/site";
+import { NAV_LINKS } from "@/lib/site";
 import { cn } from "@/lib/utils";
 
-export function Logo({ className }: { className?: string }) {
+/** The brand name with its last word in the brand colour, e.g. "Business <Manager>". */
+export function BrandName({ name }: { name: string }) {
+  const i = name.trim().lastIndexOf(" ");
+  if (i < 0) return <span className="text-brand">{name}</span>;
   return (
-    <Link href="/" className={cn("group/logo flex items-center gap-2.5 rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-ring/60", className)} aria-label={`${SITE.name} home`}>
+    <>
+      {name.slice(0, i)} <span className="text-brand">{name.slice(i + 1)}</span>
+    </>
+  );
+}
+
+export function Logo({ name, className }: { name: string; className?: string }) {
+  return (
+    <Link href="/" className={cn("group/logo flex items-center gap-2.5 rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-ring/60", className)} aria-label={`${name} home`}>
       <span className="grid size-10 place-items-center rounded-xl bg-brand text-white shadow-md shadow-primary/30 transition-transform duration-300 group-hover/logo:-rotate-6 group-hover/logo:scale-105 motion-reduce:transition-none">
         <BriefcaseBusiness className="size-5" />
       </span>
-      <span className="text-[17px] leading-tight font-semibold">
-        Business <span className="text-brand">Manager</span>
+      <span className="text-[17px] leading-tight font-semibold" data-brand>
+        <BrandName name={name} />
       </span>
     </Link>
   );
@@ -26,7 +37,7 @@ export function Logo({ className }: { className?: string }) {
  * Floating top bar in three parts: logo on the left, the links in the middle, theme toggle and Log in / Dashboard on the right.
  * It slides in when the page opens and becomes a little smaller and firmer once you scroll.
  */
-export function SiteNavbarView({ cta, mobileCta }: { cta: React.ReactNode; mobileCta: React.ReactNode }) {
+export function SiteNavbarView({ name, cta, mobileCta }: { name: string; cta: React.ReactNode; mobileCta: React.ReactNode }) {
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
   const [scrolled, setScrolled] = useState(false);
@@ -61,7 +72,7 @@ export function SiteNavbarView({ cta, mobileCta }: { cta: React.ReactNode; mobil
               : "h-[4.5rem] max-w-7xl border-border/70 shadow-md shadow-primary/5",
           )}
         >
-          <Logo className="justify-self-start" />
+          <Logo name={name} className="justify-self-start" />
           <nav aria-label="Main" className="hidden items-center gap-2 md:flex">
             {NAV_LINKS.map((l) => (
               <Link
@@ -96,7 +107,7 @@ export function SiteNavbarView({ cta, mobileCta }: { cta: React.ReactNode; mobil
         <SheetContent side="right" className="w-72 max-w-[85vw] gap-0 p-0">
           <SheetTitle className="sr-only">Menu</SheetTitle>
           <div className="flex h-16 items-center border-b px-4">
-            <Logo />
+            <Logo name={name} />
           </div>
           <nav className="grid gap-1 p-3" aria-label="Mobile">
             {NAV_LINKS.map((l) => (

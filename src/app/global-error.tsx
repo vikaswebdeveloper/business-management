@@ -1,13 +1,8 @@
 "use client";
 
-import { THEME_SCRIPT } from "@/lib/theme-script";
-
 export default function GlobalError({ error, retry }: { error: Error & { digest?: string }; retry?: () => void }) {
   return (
     <html lang="en" suppressHydrationWarning>
-      <head>
-        <script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
-      </head>
       <body
         style={{
           margin: 0,
