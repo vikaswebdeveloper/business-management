@@ -15,6 +15,10 @@ import { Pagination } from "@/components/layout/pagination";
 import { Loading } from "@/components/layout/loading";
 import { Segmented } from "@/components/layout/segmented";
 import { ExcelLink } from "@/components/layout/export-actions";
+import { FilterBar } from "@/components/layout/filter-bar";
+import { locationFilter, partyIdsAt } from "@/lib/location";
+import { readLoc } from "@/lib/location-filter";
+import { ageingTotals } from "@/lib/ageing-filter";
 import { WhatsAppIcon } from "@/components/layout/whatsapp-button";
 import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { cn } from "@/lib/utils";
@@ -43,9 +47,11 @@ async function Content({ searchParams }: { searchParams: Promise<Record<string, 
   await requireOwner();
   const isClient = sp.type !== "supplier";
   const today = todayDate();
-  const [ageing, business] = await Promise.all([getAgeing(isClient ? "CLIENT" : "SUPPLIER", today), getBusiness()]);
-  const { totals } = ageing;
-  const { rows, info } = paginate(ageing.rows, sp);
+  const type = isClient ? "CLIENT" : "SUPPLIER";
+  const [ageing, business, locF, atLoc] = await Promise.all([getAgeing(type, today), getBusiness(), locationFilter(type), partyIdsAt(readLoc(sp.loc))]);
+  const shown = atLoc ? ageing.rows.filter((r) => atLoc.has(r.id)) : ageing.rows;
+  const totals = atLoc ? ageingTotals(shown) : ageing.totals;
+  const { rows, info } = paginate(shown, sp);
   const path = "/ageing";
   const overdue = totals.d1_30 + totals.d31_60 + totals.d61_90 + totals.d90plus;
   const overduePct = totals.total > 0 ? (overdue / totals.total) * 100 : 0;
@@ -64,6 +70,7 @@ async function Content({ searchParams }: { searchParams: Promise<Record<string, 
         />
         <ExcelLink kind="ageing" extra={isClient ? {} : { type: "supplier" }} />
       </PageHeader>
+      <FilterBar noSearch filters={[locF]} />
 
       <div className="mb-5 grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
         {BUCKETS.map((b) => (

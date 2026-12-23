@@ -3,6 +3,8 @@ import type { Metadata } from "next";
 import { ShoppingBag, Users, Clock, IndianRupee } from "lucide-react";
 import { db } from "@/lib/db";
 import { requireUser, isOwner } from "@/lib/auth";
+import { GstDocButtons } from "@/app/(app)/gst/_parts/doc-buttons";
+import { getBusiness } from "@/lib/queries";
 import { requestRange } from "@/lib/request";
 import { outgoingWhere } from "@/lib/filters";
 import { pagedRows } from "@/lib/paged";
@@ -17,11 +19,13 @@ import { PageHeader, Panel, Kpi, KpiGrid } from "@/components/layout/page";
 import { SectionTabs } from "@/components/layout/section-tabs";
 import { DateRangeFilter } from "@/components/layout/date-range-filter";
 import { FilterBar } from "@/components/layout/filter-bar";
+import { locationFilter } from "@/lib/location";
 import { Pagination } from "@/components/layout/pagination";
 import { Loading } from "@/components/layout/loading";
 import { EntryDialog } from "@/components/forms/entry-dialog";
 import { OutgoingFields } from "@/components/forms/entity-fields";
 import { DeleteButton, EditLink, PrintLink } from "@/components/forms/row-actions";
+import { CancelInvoiceButton } from "@/components/forms/cancel-invoice";
 import { BarTrend } from "@/components/charts/charts";
 import { seriesColor } from "@/lib/chart-colors";
 import { RecordCard, RecordList } from "@/components/layout/record-card";
@@ -42,8 +46,13 @@ async function Content({ searchParams }: { searchParams: Promise<Record<string, 
   const { sp, range, today } = await requestRange(searchParams);
   const user = await requireUser();
   const owner = isOwner(user);
-  const where = outgoingWhere(sp, range);
+  // e-invoice and e-way bill files only make sense for a business registered for GST
+  const businessP = owner ? getBusiness() : null; // runs alongside the queries below
+  // the Cancelled tab lists only cancelled invoices; everywhere else they are hidden (see src/lib/tenant.ts)
+  const showCancelled = sp.cancelled === "1";
+  const where = showCancelled ? { AND: [outgoingWhere(sp, range), { cancelled: true }] } : outgoingWhere(sp, range);
   const editId = owner && typeof sp.edit === "string" ? Number.parseInt(sp.edit, 10) : NaN;
+  const locP = locationFilter("CLIENT"); // runs alongside the queries below
 
   const [paged, agg, served, pending, lines, clients, items, types, places, editRow, stockRows] = await Promise.all([
     pagedRows(sp, () => db.outgoing.count({ where }), (skip, take) =>
@@ -67,7 +76,9 @@ async function Content({ searchParams }: { searchParams: Promise<Record<string, 
       : Promise.resolve(null),
     getStock(),
   ]);
+  const gstRegistered = !!businessP && (await businessP).gstScheme === "REGULAR";
   const { rows, info } = paged;
+  const locF = await locP;
   const total = info.total;
 
   const chart = monthlyBy(
@@ -91,10 +102,10 @@ async function Content({ searchParams }: { searchParams: Promise<Record<string, 
 
   return (
     <>
-      <SectionTabs section="sales" active={sp.status === "PENDING" ? "/outgoing?status=PENDING" : "/outgoing"} />
+      <SectionTabs section="sales" active={showCancelled ? "/outgoing?cancelled=1" : sp.status === "PENDING" ? "/outgoing?status=PENDING" : "/outgoing"} />
       <PageHeader title="Sales" description="Sales and orders to your clients. Every sale reduces stock and adds to the client's khata. Keep an order as Pending until it is delivered.">
         <DateRangeFilter from={toISODate(range.from)} to={toISODate(range.to)} today={todayIso} />
-        <EntryDialog title="New sale" triggerLabel="New entry" action={saveOutgoing} wide>
+        <EntryDialog title="New sale" triggerLabel="New entry" action={saveOutgoing} wide shortcut="sale">
           <OutgoingFields trips={user.business.trips} places={places} today={todayIso} parties={clients.filter((c) => c.active)} types={types.filter((t) => t.active)} items={withStock(priced(items.filter((i) => i.active), "sell"))} />
         </EntryDialog>
       </PageHeader>
@@ -118,6 +129,7 @@ async function Content({ searchParams }: { searchParams: Promise<Record<string, 
             ],
           },
           { key: "type", label: "types", options: types.map((t) => ({ value: String(t.id), label: t.name })) },
+          locF,
         ]}
       />
       <KpiGrid>
@@ -133,11 +145,15 @@ async function Content({ searchParams }: { searchParams: Promise<Record<string, 
         {rows.map((r) => (
           <RecordCard
             key={r.id}
-            tone={r.status === "PENDING" ? "amber" : "blue"}
+            tone={r.cancelled ? "rose" : r.status === "PENDING" ? "amber" : "blue"}
             title={r.party.name}
             subtitle={`${fmtDate(r.date)}${r.party.city ? ` · ${r.party.city}` : ""}`}
             badges={
-              r.status === "PENDING" ? (
+              r.cancelled ? (
+                <Badge className="border-rose-500/30 bg-rose-500/12 text-rose-700 dark:text-rose-400" data-cancelled>
+                  Cancelled
+                </Badge>
+              ) : r.status === "PENDING" ? (
                 <Badge className="border-amber-500/30 bg-amber-500/15 text-amber-700 dark:text-amber-400">Pending</Badge>
               ) : (
                 <Badge className="border-emerald-500/25 bg-emerald-500/12 text-emerald-700 dark:text-emerald-400">Delivered</Badge>
@@ -154,6 +170,8 @@ async function Content({ searchParams }: { searchParams: Promise<Record<string, 
             amount={money(r.amount)}
             details={[
               { label: "Items", value: <ItemLines lines={r.lines} />, full: true },
+              { label: "Invoice no.", value: r.invoiceNo },
+              ...(r.cancelled ? [{ label: "Cancelled", value: `${r.cancelledAt ? fmtDate(r.cancelledAt) : ""} · ${r.cancelReason ?? ""}`, full: true }] : []),
               { label: "Challan no.", value: r.challanNo },
               { label: "Type", value: r.type?.name },
               { label: "Entered by", value: r.createdBy?.name },
@@ -162,9 +180,12 @@ async function Content({ searchParams }: { searchParams: Promise<Record<string, 
             actions={
               <>
                 <PrintLink href={`/print/outgoing/${r.id}`} label="Print invoice" />
-                {owner && (
+                {owner && gstRegistered && !r.cancelled && <GstDocButtons id={r.id} />}
+                {owner && !r.cancelled && (
                   <>
                     <EditLink href={buildHref(path, sp, { edit: r.id })} />
+                    {/* cancelling keeps the GST invoice number on record, so the series has no gap */}
+                    {r.invoiceNo && <CancelInvoiceButton id={r.id} invoiceNo={r.invoiceNo} hasIrn={!!r.irn} />}
                     <DeleteButton entity="outgoing" id={r.id} />
                   </>
                 )}

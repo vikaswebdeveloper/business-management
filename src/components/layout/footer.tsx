@@ -2,6 +2,7 @@ import Link from "next/link";
 import { BriefcaseBusiness } from "lucide-react";
 import { CurrentYear } from "@/components/layout/current-year";
 import { getSiteInfo } from "@/lib/site-settings";
+import { ShortcutsHelpButton } from "@/components/layout/shortcuts";
 
 // Inside the app the menu already lists every page, so the footer stays to one quiet line.
 const LINKS = [
@@ -25,6 +26,7 @@ export async function Footer() {
           </span>
         </Link>
         <nav aria-label="Footer" className="flex flex-wrap gap-x-5 gap-y-1">
+          <ShortcutsHelpButton className="hidden lg:inline-flex" />
           {LINKS.map((l) => (
             <Link key={l.href} href={l.href} className="hover:text-primary">
               {l.label}

@@ -58,6 +58,18 @@ const WHERE_OPS = new Set([
   "upsert",
 ]);
 
+const READ_OPS = new Set(["findFirst", "findFirstOrThrow", "findMany", "findUnique", "findUniqueOrThrow", "count", "aggregate", "groupBy"]);
+
+/**
+ * A cancelled sales invoice keeps its number but counts nowhere, so every read of sales (and their lines) skips it
+ * unless the query says otherwise: wrap an Outgoing where in withCancelled() to include them, or ask for
+ * { cancelled: true } to list only cancelled ones.
+ */
+export function withCancelled<W extends object>(where: W) {
+  return { AND: [where, { OR: [{ cancelled: true }, { cancelled: false }] }] };
+}
+const mentionsCancelled = (where: unknown) => JSON.stringify(where ?? {}).includes("\"cancelled\"");
+
 type Args = Record<string, unknown> & { where?: Record<string, unknown>; data?: unknown; create?: Record<string, unknown> };
 
 /**
@@ -81,6 +93,7 @@ export function scopeTo(client: PrismaClient, resolve: () => Promise<number>, ca
           if (DIRECT_MODELS.has(model)) {
             const businessId = await resolve();
             if (WHERE_OPS.has(operation)) a.where = { ...(a.where ?? {}), businessId };
+            if (model === "Outgoing" && READ_OPS.has(operation) && !mentionsCancelled(args && (args as Args).where)) a.where = { ...a.where, cancelled: false };
             if (operation === "create") a.data = { ...(a.data as object), businessId };
             if (operation === "createMany" || operation === "createManyAndReturn") {
               a.data = Array.isArray(a.data) ? a.data.map((r) => ({ ...r, businessId })) : { ...(a.data as object), businessId };
@@ -91,7 +104,8 @@ export function scopeTo(client: PrismaClient, resolve: () => Promise<number>, ca
           const parent = LINE_MODELS[model];
           if (parent && WHERE_OPS.has(operation)) {
             const businessId = await resolve();
-            a.where = { AND: [a.where ?? {}, { [parent]: { businessId } }] };
+            const hideCancelled = model === "OutgoingLine" && READ_OPS.has(operation) && !mentionsCancelled(a.where);
+            a.where = { AND: [a.where ?? {}, { [parent]: hideCancelled ? { businessId, cancelled: false } : { businessId } }] };
           }
           return query(a);
         },

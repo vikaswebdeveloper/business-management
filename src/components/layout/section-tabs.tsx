@@ -17,6 +17,7 @@ export const SECTIONS = {
   sales: [
     { href: "/outgoing", label: "All sales" },
     { href: "/outgoing?status=PENDING", label: "Pending orders" },
+    { href: "/outgoing?cancelled=1", label: "Cancelled" },
   ],
   settings: [
     { href: "/settings", label: "Settings" },

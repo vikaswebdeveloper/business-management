@@ -17,6 +17,7 @@ import {
   Hourglass,
   LayoutDashboard,
   LogOut,
+  Landmark,
   Mail,
   Menu,
   MessageSquare,
@@ -34,6 +35,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { ThemeToggle } from "@/components/layout/theme-toggle";
 import { InstallButton } from "@/components/layout/pwa";
+import { keyForHref } from "@/lib/shortcuts";
 import { ADMIN_NAV, NAV_GROUPS, PLATFORM_NAV, ROLE_LABEL, TAB_PAGE_TITLES, type NavGroup } from "@/lib/constants";
 import { BusinessSwitcher } from "@/components/admin/business-controls";
 import { initials } from "@/lib/format";
@@ -59,6 +61,7 @@ const ICONS: Record<string, LucideIcon> = {
   Hourglass,
   Users,
   TrendingUp,
+  Landmark,
   History,
   Settings,
 };
@@ -149,6 +152,8 @@ function NavLinks({
           {g.items.map((item) => {
             const Icon = ICONS[item.icon] ?? LayoutDashboard;
             const active = isActive(pathname, item.href) || (item.also ?? []).some((h) => isActive(pathname, h));
+            // the keyboard shortcut, shown on the desktop menu only
+            const hint = tips ? keyForHref(item.href) : undefined;
             const link = (
               <Link
                 href={item.href}
@@ -173,6 +178,17 @@ function NavLinks({
                 <span className="ml-2.5 max-w-44 truncate transition-[opacity,max-width,margin] duration-300 ease-in-out motion-reduce:transition-none sb-collapsed:ml-0 sb-collapsed:max-w-0 sb-collapsed:opacity-0">
                   {item.label}
                 </span>
+                {hint && (
+                  // drawn from the data attribute by CSS, so it is not part of the link's name or text
+                  <span
+                    aria-hidden
+                    data-shortcut-hint={hint}
+                    className={cn(
+                      "ml-auto pl-2 font-mono text-[10px] text-muted-foreground/70 opacity-0 transition-opacity group-hover:opacity-100 after:content-[attr(data-shortcut-hint)] sb-collapsed:hidden",
+                      active && "text-white/70",
+                    )}
+                  />
+                )}
               </>
             );
             if (!tips) {
@@ -196,6 +212,7 @@ function NavLinks({
                 <TooltipTrigger render={link}>{inner}</TooltipTrigger>
                 <TooltipContent side="right" sideOffset={10} className={tipClass}>
                   {item.label}
+                  {hint ? ` (${hint})` : ""}
                 </TooltipContent>
               </Tooltip>
             );

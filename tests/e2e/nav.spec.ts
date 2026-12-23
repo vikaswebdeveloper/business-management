@@ -2,9 +2,9 @@ import { expect, test } from "@playwright/test";
 import { STAFF_STATE, SHOP_STATE } from "./helpers";
 
 test.describe("short menu with tabs", () => {
-  test("the owner's menu has 12 entries in 4 groups", async ({ page }) => {
+  test("the owner's menu has 13 entries in 4 groups", async ({ page }) => {
     await page.goto("/dashboard");
-    await expect(page.locator("aside nav a")).toHaveText(["Dashboard", "Sales", "Purchases", "Payments", "Expenses", "Returns", "Products & stock", "Trips", "Clients & suppliers", "Staff", "Profit & Loss", "Settings"]);
+    await expect(page.locator("aside nav a")).toHaveText(["Dashboard", "Sales", "Purchases", "Payments", "Expenses", "Returns", "Products & stock", "Trips", "Clients & suppliers", "Staff", "Profit & Loss", "GST returns", "Settings"]);
   });
 
   for (const [from, to, entry, tab] of [

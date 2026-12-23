@@ -60,6 +60,22 @@ export const BUSINESS_KEYS = [
   "phone",
   "email",
   "gstin",
+  // GST: REGULAR | COMPOSITION | UNREGISTERED (see src/lib/gst.ts GstScheme)
+  "gstScheme",
+  // 2-digit GST state code of the business (taken from the GSTIN when there is one)
+  "gstState",
+  "legalName",
+  "pan",
+  "pincode",
+  // prefix of tax invoice numbers, e.g. INV gives INV/26-27/0001
+  "invoicePrefix",
+  // "false" turns off rounding bills to whole rupees
+  "roundOff",
+  // "true" when the business must issue e-invoices (turnover above the limit)
+  "eInvoice",
+  "bankName",
+  "bankAccount",
+  "bankIfsc",
   "invoiceFooter",
   "whatsappTemplate",
 ] as const;
@@ -111,6 +127,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { href: "/ledger", label: "Clients & suppliers", icon: "BookOpen", owner: true, also: ["/ageing"] },
       { href: "/staff", label: "Staff", icon: "Users", owner: true },
       { href: "/profit-loss", label: "Profit & Loss", icon: "TrendingUp", owner: true },
+      { href: "/gst", label: "GST returns", icon: "Landmark", owner: true },
       { href: "/settings", label: "Settings", icon: "Settings", owner: true, also: ["/activity"] },
     ],
   },

@@ -6,7 +6,8 @@ import { TableLabels } from "@/components/layout/table-labels";
 import { LiveRefresh } from "@/components/layout/live-refresh";
 import { liveStamp } from "@/lib/live-stamp";
 import { MobileNavLive, MobileNavView, SidebarLive, SidebarView } from "@/components/layout/sidebar";
-import { getCurrentUser } from "@/lib/auth";
+import { getCurrentUser, isOwner } from "@/lib/auth";
+import { Shortcuts } from "@/components/layout/shortcuts";
 import { PlanBanner } from "@/components/billing/plan-banner";
 import type { SidebarUser } from "@/components/layout/sidebar";
 
@@ -19,6 +20,13 @@ async function sidebarUser(): Promise<SidebarUser> {
 
 async function LiveRefreshServer() {
   return <LiveRefresh initial={await liveStamp()} />;
+}
+
+/** keyboard shortcuts, for logins working inside a business */
+async function ShortcutsServer() {
+  const user = await getCurrentUser();
+  if (!user?.business) return null;
+  return <Shortcuts owner={isOwner(user)} trips={user.business.trips} />;
 }
 
 async function SidebarServer() {
@@ -50,6 +58,9 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
       <TableLabels />
       <Suspense>
         <LiveRefreshServer />
+      </Suspense>
+      <Suspense>
+        <ShortcutsServer />
       </Suspense>
     </TooltipProvider>
   );

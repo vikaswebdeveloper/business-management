@@ -12,7 +12,6 @@ import {
   dateOf,
   decimal,
   intId,
-  linesTotal,
   oneOf,
   parseLines,
   run,
@@ -22,6 +21,8 @@ import {
 } from "@/lib/action-helpers";
 import { lineAmount } from "@/lib/money";
 import { BUSINESS_KEYS, OPTION_KIND_VALUES, SETUP_HIDDEN } from "@/lib/constants";
+import { GST_RATES, GST_STATES, PARTY_GST_TYPES, isValidGstin, isValidHsn, normaliseGstin } from "@/lib/gst";
+import { businessGst, computeDocTax, expenseTax, nextDocNo } from "@/lib/gst-server";
 
 const idOf = (fd: FormData): number | null => {
   const v = fd.get("id");
@@ -61,15 +62,27 @@ async function docSnapshot(tx: Tx, kind: DocKind, id: number): Promise<string | 
   return r ? snapshot(r, { items: itemsText(r.lines) }) : null;
 }
 
+/** placeOfSupply from the form: a known state code, or null to use the default */
+function posOf(fd: FormData): string | null {
+  const v = str(fd, "placeOfSupply");
+  return v && v in GST_STATES ? v : null;
+}
+
 export async function saveIncoming(fd: FormData): Promise<ActionState> {
   const user = await requireUser();
   const id = idOf(fd);
   if (id !== null) await requireOwner();
   return run(async (tx) => {
-    const lines = await fixRates(tx, parseLines(fd), "buy", user.role);
+    const raw = await fixRates(tx, parseLines(fd), "buy", user.role);
+    const partyId = intId(fd, "partyId", true)!;
+    const party = await tx.party.findUnique({ where: { id: partyId } });
+    if (!party || party.type !== "SUPPLIER") throw new InputError("Choose a supplier");
+    await assertOwned(tx, { option: [intId(fd, "typeId")], item: raw.map((l) => l.itemId) });
+    const reverseCharge = fd.get("reverseCharge") === "on";
+    const { lines, header } = await computeDocTax(tx, { lines: raw, party, side: "purchase", placeOfSupply: posOf(fd), reverseCharge });
     const data = {
       date: dateOf(fd),
-      partyId: intId(fd, "partyId", true)!,
+      partyId,
       typeId: intId(fd, "typeId"),
       truckNo: str(fd, "truckNo")?.toUpperCase() ?? null,
       driverName: str(fd, "driverName"),
@@ -78,11 +91,11 @@ export async function saveIncoming(fd: FormData): Promise<ActionState> {
       freight: decimal(fd, "freight"),
       billNo: str(fd, "billNo"),
       note: str(fd, "note"),
-      amount: linesTotal(lines),
+      ...header,
+      reverseCharge,
+      // input tax credit is claimed unless the owner marks it as blocked
+      itcEligible: fd.has("itcEligible__present") ? fd.get("itcEligible") === "on" : true,
     };
-    const party = await tx.party.findUnique({ where: { id: data.partyId } });
-    if (!party || party.type !== "SUPPLIER") throw new InputError("Choose a supplier");
-    await assertOwned(tx, { option: [data.typeId], item: lines.map((l) => l.itemId) });
     if (id === null) {
       const row = await tx.incoming.create({ data: { ...data, createdById: user.id, lines: { create: lines } } });
       await audit(tx, {
@@ -93,20 +106,21 @@ export async function saveIncoming(fd: FormData): Promise<ActionState> {
         summary: `Added purchase entry (${plural(lines.length, "item")})`,
         after: await docSnapshot(tx, "incoming", row.id),
       });
-    } else {
-      const before = await docSnapshot(tx, "incoming", id);
-      if (!before) throw new InputError("Entry not found");
-      await tx.incoming.update({ where: { id }, data: { ...data, lines: { deleteMany: {}, create: lines } } });
-      await audit(tx, {
-        userId: user.id,
-        action: "UPDATE",
-        entity: "incoming",
-        entityId: id,
-        summary: "Edited purchase entry",
-        before,
-        after: await docSnapshot(tx, "incoming", id),
-      });
+      return row.id;
     }
+    const before = await docSnapshot(tx, "incoming", id);
+    if (!before) throw new InputError("Entry not found");
+    await tx.incoming.update({ where: { id }, data: { ...data, lines: { deleteMany: {}, create: lines } } });
+    await audit(tx, {
+      userId: user.id,
+      action: "UPDATE",
+      entity: "incoming",
+      entityId: id,
+      summary: "Edited purchase entry",
+      before,
+      after: await docSnapshot(tx, "incoming", id),
+    });
+    return id;
   });
 }
 
@@ -115,10 +129,19 @@ export async function saveOutgoing(fd: FormData): Promise<ActionState> {
   const id = idOf(fd);
   if (id !== null) await requireOwner();
   return run(async (tx) => {
-    const lines = await fixRates(tx, parseLines(fd), "sell", user.role);
+    const raw = await fixRates(tx, parseLines(fd), "sell", user.role);
+    const partyId = intId(fd, "partyId", true)!;
+    const party = await tx.party.findUnique({ where: { id: partyId } });
+    if (!party || party.type !== "CLIENT") throw new InputError("Choose a client");
+    await assertOwned(tx, { option: [intId(fd, "typeId")], item: raw.map((l) => l.itemId) });
+    const { lines, header } = await computeDocTax(tx, { lines: raw, party, side: "sale", placeOfSupply: posOf(fd) });
+    const distance = str(fd, "distanceKm");
+    const distanceKm = distance === null ? null : Number.parseInt(distance, 10);
+    if (distanceKm !== null && (!Number.isFinite(distanceKm) || distanceKm < 0 || distanceKm > 4000)) throw new InputError("Distance must be between 0 and 4000 km");
+    const ackDate = str(fd, "ackDate");
     const data = {
       date: dateOf(fd),
-      partyId: intId(fd, "partyId", true)!,
+      partyId,
       typeId: intId(fd, "typeId"),
       truckNo: str(fd, "truckNo")?.toUpperCase() ?? null,
       driverName: str(fd, "driverName"),
@@ -127,35 +150,44 @@ export async function saveOutgoing(fd: FormData): Promise<ActionState> {
       challanNo: str(fd, "challanNo"),
       status: oneOf(fd, "status", ["DELIVERED", "PENDING"] as const, "DELIVERED"),
       note: str(fd, "note"),
-      amount: linesTotal(lines),
+      ...header,
+      reverseCharge: fd.get("reverseCharge") === "on",
+      distanceKm,
+      ewayBillNo: str(fd, "ewayBillNo"),
+      irn: str(fd, "irn"),
+      ackNo: str(fd, "ackNo"),
+      ackDate: ackDate ? dateOf(fd, "ackDate") : null,
     };
-    const party = await tx.party.findUnique({ where: { id: data.partyId } });
-    if (!party || party.type !== "CLIENT") throw new InputError("Choose a client");
-    await assertOwned(tx, { option: [data.typeId], item: lines.map((l) => l.itemId) });
+    const biz = await businessGst(tx);
     if (id === null) {
-      const row = await tx.outgoing.create({ data: { ...data, createdById: user.id, lines: { create: lines } } });
+      const invoiceNo = await nextDocNo(tx, "invoice", user.business.id, data.date, biz.invoicePrefix);
+      const row = await tx.outgoing.create({ data: { ...data, invoiceNo, createdById: user.id, lines: { create: lines } } });
       await audit(tx, {
         userId: user.id,
         action: "CREATE",
         entity: "outgoing",
         entityId: row.id,
-        summary: `Added delivery (${plural(lines.length, "item")})`,
+        summary: `Added delivery ${invoiceNo} (${plural(lines.length, "item")})`,
         after: await docSnapshot(tx, "outgoing", row.id),
       });
-    } else {
-      const before = await docSnapshot(tx, "outgoing", id);
-      if (!before) throw new InputError("Entry not found");
-      await tx.outgoing.update({ where: { id }, data: { ...data, lines: { deleteMany: {}, create: lines } } });
-      await audit(tx, {
-        userId: user.id,
-        action: "UPDATE",
-        entity: "outgoing",
-        entityId: id,
-        summary: "Edited delivery",
-        before,
-        after: await docSnapshot(tx, "outgoing", id),
-      });
+      return row.id;
     }
+    const before = await docSnapshot(tx, "outgoing", id);
+    if (!before) throw new InputError("Entry not found");
+    // an edited sale keeps its invoice number; a sale saved before GST numbering gets one now
+    const old = await tx.outgoing.findUnique({ where: { id }, select: { invoiceNo: true } });
+    const invoiceNo = old?.invoiceNo ?? (await nextDocNo(tx, "invoice", user.business.id, data.date, biz.invoicePrefix));
+    await tx.outgoing.update({ where: { id }, data: { ...data, invoiceNo, lines: { deleteMany: {}, create: lines } } });
+    await audit(tx, {
+      userId: user.id,
+      action: "UPDATE",
+      entity: "outgoing",
+      entityId: id,
+      summary: `Edited delivery ${invoiceNo}`,
+      before,
+      after: await docSnapshot(tx, "outgoing", id),
+    });
+    return id;
   });
 }
 
@@ -165,44 +197,53 @@ export async function saveReturn(fd: FormData): Promise<ActionState> {
   if (id !== null) await requireOwner();
   return run(async (tx) => {
     const direction = oneOf(fd, "direction", ["FROM_CLIENT", "TO_SUPPLIER"] as const, "FROM_CLIENT");
-    const lines: LineInput[] = await fixRates(tx, parseLines(fd), direction === "FROM_CLIENT" ? "sell" : "buy", user.role);
+    const fromClient = direction === "FROM_CLIENT";
+    const raw: LineInput[] = await fixRates(tx, parseLines(fd), fromClient ? "sell" : "buy", user.role);
+    const partyId = intId(fd, "partyId", true)!;
+    const party = await tx.party.findUnique({ where: { id: partyId } });
+    if (fromClient && party?.type !== "CLIENT") throw new InputError("Choose a client");
+    if (!fromClient && party?.type !== "SUPPLIER") throw new InputError("Choose a supplier");
+    await assertOwned(tx, { item: raw.map((l) => l.itemId) });
+    // a client return reverses a sale (credit note); a return to a supplier reverses a purchase (debit note)
+    const { lines, header } = await computeDocTax(tx, { lines: raw, party: party!, side: fromClient ? "sale" : "purchase", placeOfSupply: posOf(fd) });
     const data = {
       date: dateOf(fd),
       direction,
-      partyId: intId(fd, "partyId", true)!,
+      partyId,
       reference: str(fd, "reference"),
       reason: str(fd, "reason"),
       note: str(fd, "note"),
-      amount: linesTotal(lines),
+      ...header,
     };
-    const party = await tx.party.findUnique({ where: { id: data.partyId } });
-    if (direction === "FROM_CLIENT" && party?.type !== "CLIENT") throw new InputError("Choose a client");
-    if (direction === "TO_SUPPLIER" && party?.type !== "SUPPLIER") throw new InputError("Choose a supplier");
-    await assertOwned(tx, { item: lines.map((l) => l.itemId) });
+    const kind = fromClient ? "credit" : "debit";
     if (id === null) {
-      const row = await tx.returnDoc.create({ data: { ...data, createdById: user.id, lines: { create: lines } } });
+      const noteNo = await nextDocNo(tx, kind, user.business.id, data.date);
+      const row = await tx.returnDoc.create({ data: { ...data, noteNo, createdById: user.id, lines: { create: lines } } });
       await audit(tx, {
         userId: user.id,
         action: "CREATE",
         entity: "returnDoc",
         entityId: row.id,
-        summary: `Added return (${plural(lines.length, "item")})`,
+        summary: `Added return ${noteNo} (${plural(lines.length, "item")})`,
         after: await docSnapshot(tx, "returnDoc", row.id),
       });
-    } else {
-      const before = await docSnapshot(tx, "returnDoc", id);
-      if (!before) throw new InputError("Entry not found");
-      await tx.returnDoc.update({ where: { id }, data: { ...data, lines: { deleteMany: {}, create: lines } } });
-      await audit(tx, {
-        userId: user.id,
-        action: "UPDATE",
-        entity: "returnDoc",
-        entityId: id,
-        summary: "Edited return",
-        before,
-        after: await docSnapshot(tx, "returnDoc", id),
-      });
+      return row.id;
     }
+    const before = await docSnapshot(tx, "returnDoc", id);
+    if (!before) throw new InputError("Entry not found");
+    const old = await tx.returnDoc.findUnique({ where: { id }, select: { noteNo: true, direction: true } });
+    const noteNo = old?.noteNo && old.direction === direction ? old.noteNo : await nextDocNo(tx, kind, user.business.id, data.date);
+    await tx.returnDoc.update({ where: { id }, data: { ...data, noteNo, lines: { deleteMany: {}, create: lines } } });
+    await audit(tx, {
+      userId: user.id,
+      action: "UPDATE",
+      entity: "returnDoc",
+      entityId: id,
+      summary: `Edited return ${noteNo}`,
+      before,
+      after: await docSnapshot(tx, "returnDoc", id),
+    });
+    return id;
   });
 }
 
@@ -285,18 +326,34 @@ export async function setChequeStatus(id: number, status: "PENDING" | "CLEARED" 
 
 // ---------------------------------------------------------------- expenses, staff payments
 
+/**
+ * The optional GST part of an expense bill. The amount entered is the bill total including GST; the tax inside it is
+ * worked out from the rate. Without a GST bill the whole amount is the taxable value and nothing can be claimed.
+ */
+function expenseGst(fd: FormData, amount: number) {
+  if (fd.get("gstBill") !== "on") return { supplierGstin: null, taxable: amount.toFixed(2), cgst: "0", sgst: "0", igst: "0", itcEligible: false };
+  const gstin = normaliseGstin(str(fd, "supplierGstin"));
+  if (gstin && !isValidGstin(gstin)) throw new InputError("The supplier's GSTIN is not valid");
+  const rate = Number(str(fd, "gstRate") ?? "18");
+  if (!(GST_RATES as readonly number[]).includes(rate)) throw new InputError("Choose a GST rate");
+  const tax = expenseTax(amount, rate, fd.get("gstInterState") === "on");
+  return { supplierGstin: gstin || null, ...tax, itcEligible: !!gstin && fd.get("itcEligible") === "on" };
+}
+
 export async function saveExpense(fd: FormData): Promise<ActionState> {
   const user = await requireUser();
   const id = idOf(fd);
   if (id !== null) await requireOwner();
   return run(async (tx) => {
+    const amount = decimal(fd, "amount", true);
     const data = {
       date: dateOf(fd),
       categoryId: intId(fd, "categoryId", true)!,
-      amount: decimal(fd, "amount", true),
+      amount,
       modeId: intId(fd, "modeId"),
       paidTo: str(fd, "paidTo"),
       note: str(fd, "note"),
+      ...expenseGst(fd, Number(amount)),
     };
     await assertOwned(tx, { option: [data.categoryId, data.modeId] });
     if (id === null) {
@@ -391,6 +448,22 @@ export async function saveStaff(fd: FormData): Promise<ActionState> {
   });
 }
 
+const PARTY_GST_VALUES = PARTY_GST_TYPES.map((t) => t.value);
+
+/** GST details of a client or supplier. A registered dealer needs a valid GSTIN; its state comes from the GSTIN. */
+function partyGst(fd: FormData) {
+  const gstType = oneOf(fd, "gstType", PARTY_GST_VALUES, "UNREGISTERED");
+  const gstin = normaliseGstin(str(fd, "gstin"));
+  if (gstin && !isValidGstin(gstin)) throw new InputError("The GSTIN is not valid. Check it on the GST portal.");
+  if (!gstin && (gstType === "REGULAR" || gstType === "COMPOSITION" || gstType === "SEZ")) throw new InputError("Enter the GSTIN of a registered party");
+  const code = str(fd, "stateCode");
+  if (code && !(code in GST_STATES)) throw new InputError("Choose a state");
+  const pincode = str(fd, "pincode");
+  if (pincode && !/^[1-9][0-9]{5}$/.test(pincode)) throw new InputError("PIN code must have 6 digits");
+  const stateCode = gstin ? gstin.slice(0, 2) : (code ?? null);
+  return { gstType, gstin: gstin || null, stateCode, pincode, ...(stateCode && !str(fd, "state") ? { state: GST_STATES[stateCode] } : {}) };
+}
+
 export async function saveParty(fd: FormData): Promise<ActionState> {
   const user = await requireOwner();
   const id = idOf(fd);
@@ -408,10 +481,12 @@ export async function saveParty(fd: FormData): Promise<ActionState> {
       address: str(fd, "address"),
       openingBalance: opening ?? "0",
       creditDays,
+      ...partyGst(fd),
     };
     if (id === null) {
       const row = await tx.party.create({ data });
       await audit(tx, { userId: user.id, action: "CREATE", entity: "party", entityId: row.id, summary: `Added ${data.type === "CLIENT" ? "client" : "supplier"} ${row.name}`, after: snapshot(row) });
+      return row.id;
     } else {
       const old = await tx.party.findUnique({ where: { id } });
       if (!old) throw new InputError("Party not found");
@@ -421,6 +496,23 @@ export async function saveParty(fd: FormData): Promise<ActionState> {
       await audit(tx, { userId: user.id, action: "UPDATE", entity: "party", entityId: id, summary: `Edited ${old.type === "CLIENT" ? "client" : "supplier"} ${row.name}`, before: snapshot(old), after: snapshot(row) });
     }
   });
+}
+
+/** GST details of a product: HSN or SAC code, tax rate, cess and whether its prices include the tax. */
+function itemGst(fd: FormData) {
+  const hsn = str(fd, "hsn")?.replace(/\s+/g, "") ?? null;
+  if (hsn && !isValidHsn(hsn)) throw new InputError("HSN or SAC code must have 4, 6 or 8 digits");
+  const rate = Number(str(fd, "gstRate") ?? "0");
+  if (!(GST_RATES as readonly number[]).includes(rate)) throw new InputError("Choose a GST rate");
+  const cess = Number(str(fd, "cessRate") ?? "0");
+  if (!Number.isFinite(cess) || cess < 0 || cess > 400) throw new InputError("Cess must be between 0 and 400 percent");
+  return {
+    hsn,
+    gstRate: String(rate),
+    cessRate: String(cess),
+    taxability: oneOf(fd, "taxability", ["TAXABLE", "EXEMPT", "NIL", "NON_GST"] as const, "TAXABLE"),
+    rateIncludesTax: fd.get("rateIncludesTax") === "on",
+  };
 }
 
 export async function saveItem(fd: FormData): Promise<ActionState> {
@@ -433,10 +525,12 @@ export async function saveItem(fd: FormData): Promise<ActionState> {
       defaultRate: decimal(fd, "defaultRate"),
       purchaseRate: decimal(fd, "purchaseRate"),
       lowStockLevel: decimal(fd, "lowStockLevel"),
+      ...itemGst(fd),
     };
     if (id === null) {
       const row = await tx.item.create({ data });
       await audit(tx, { userId: user.id, action: "CREATE", entity: "item", entityId: row.id, summary: `Added item ${row.name}`, after: snapshot(row) });
+      return row.id;
     } else {
       const old = await tx.item.findUnique({ where: { id } });
       if (!old) throw new InputError("Item not found");
@@ -656,13 +750,47 @@ export async function hideSetupChecklist(): Promise<ActionState> {
 export async function saveBusinessSettings(fd: FormData): Promise<ActionState> {
   const user = await requireOwner();
   return run(async (tx) => {
+    // only the fields this form sends are saved, so the settings can be split over several forms
     const values: Record<string, string> = {};
     for (const key of BUSINESS_KEYS) {
-      const v = ((key === "businessName" ? str(fd, key, true) : str(fd, key)) ?? "").slice(0, 600);
-      if (v.length > 600) throw new InputError("Too long");
-      values[key] = v;
+      if (!fd.has(key)) continue;
+      if (key === "roundOff" || key === "eInvoice") {
+        // a checkbox after a hidden "false" input: on when any value is "true" or "on"
+        values[key] = fd.getAll(key).some((v) => v === "true" || v === "on") ? "true" : "false";
+        continue;
+      }
+      values[key] = ((key === "businessName" ? str(fd, key, true) : str(fd, key)) ?? "").slice(0, 600);
     }
-    const trips = fd.get("trips") === "on";
+    if ("gstin" in values) {
+      const gstin = normaliseGstin(values.gstin);
+      if (gstin && !isValidGstin(gstin)) throw new InputError("The GSTIN is not valid. Check it on the GST portal.");
+      values.gstin = gstin;
+      if (gstin) {
+        values.gstState = gstin.slice(0, 2);
+        if (!values.pan) values.pan = gstin.slice(2, 12);
+      }
+    }
+    if ("gstScheme" in values) {
+      if (!["REGULAR", "COMPOSITION", "UNREGISTERED"].includes(values.gstScheme)) throw new InputError("Choose a GST registration type");
+      const gstin = values.gstin ?? (await tx.setting.findFirst({ where: { key: "gstin" } }))?.value ?? "";
+      if (values.gstScheme !== "UNREGISTERED" && !gstin) throw new InputError("Enter your GSTIN, or choose Not registered");
+    }
+    if (values.gstState && !(values.gstState in GST_STATES)) throw new InputError("Choose your state");
+    if (values.pan) {
+      values.pan = values.pan.toUpperCase();
+      if (!/^[A-Z]{5}[0-9]{4}[A-Z]$/.test(values.pan)) throw new InputError("PAN must look like ABCDE1234F");
+    }
+    if (values.pincode && !/^[1-9][0-9]{5}$/.test(values.pincode)) throw new InputError("PIN code must have 6 digits");
+    if ("invoicePrefix" in values) {
+      values.invoicePrefix = values.invoicePrefix.toUpperCase();
+      if (values.invoicePrefix && !/^[A-Z0-9-]{1,6}$/.test(values.invoicePrefix)) throw new InputError("Invoice prefix: up to 6 letters or digits");
+    }
+    if (values.bankIfsc) {
+      values.bankIfsc = values.bankIfsc.toUpperCase();
+      if (!/^[A-Z]{4}0[A-Z0-9]{6}$/.test(values.bankIfsc)) throw new InputError("IFSC must look like SBIN0001234");
+    }
+    // trips belong to the main business details form
+    const trips = fd.has("businessName") ? fd.get("trips") === "on" : user.business.trips;
     if (trips !== user.business.trips) {
       await tx.business.update({ where: { id: user.business.id }, data: { trips } });
       // trips need places to pick from: give a business that never had any a starting list

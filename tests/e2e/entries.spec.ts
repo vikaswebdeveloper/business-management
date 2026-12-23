@@ -23,14 +23,14 @@ test("create, validate, edit, print and delete a delivery", async ({ page, conte
   await dialog.getByRole("button", { name: "Add item" }).click();
   await choose(page, dialog.getByLabel("Item 2"), "Cotton Yarn");
   await dialog.getByLabel("Quantity 2").fill("2");
-  await expect(dialog.locator("[data-total]")).toHaveText("₹1,380.00");
+  await expect(dialog.locator("[data-total]")).toHaveText("₹1,449.00");
   await dialog.getByLabel("Vehicle number").fill("GJ-05-E2E-1");
   await dialog.getByLabel("Driver name").fill("Test Driver");
   await dialog.getByLabel(/Challan/).fill("E2E-1");
   await dialog.getByRole("button", { name: "Save" }).click();
   await expect(dialog).toBeHidden();
   const row = page.locator("[data-record]").filter({ hasText: "E2E-1" }).first();
-  await expect(row).toContainText("₹1,380");
+  await expect(row).toContainText("₹1,449");
 
   // edit: remove a line and change the quantity
   await openCard(row);
@@ -39,10 +39,10 @@ test("create, validate, edit, print and delete a delivery", async ({ page, conte
   await expect(edit.getByLabel("Quantity 1")).toHaveValue("10");
   await edit.getByLabel("Remove row 2").click();
   await edit.getByLabel("Quantity 1").fill("15");
-  await expect(edit.locator("[data-total]")).toHaveText("₹1,035.00");
+  await expect(edit.locator("[data-total]")).toHaveText("₹1,087.00");
   await edit.getByRole("button", { name: "Save changes" }).click();
   await expect(edit).toBeHidden();
-  await expect(page.locator("[data-record]").filter({ hasText: "E2E-1" }).first()).toContainText("₹1,035");
+  await expect(page.locator("[data-record]").filter({ hasText: "E2E-1" }).first()).toContainText("₹1,087");
 
   // activity log shows the item change
   await page.goto("/activity?filter=changes");
@@ -56,7 +56,7 @@ test("create, validate, edit, print and delete a delivery", async ({ page, conte
   const [popup] = await Promise.all([context.waitForEvent("page"), printRow.locator("a[aria-label='Print invoice']").click()]);
   await popup.waitForLoadState();
   await expect(popup.getByText("Amount in words")).toBeVisible();
-  await expect(popup.getByText("Rupees One Thousand Thirty Five Only")).toBeVisible();
+  await expect(popup.getByText("Rupees One Thousand Eighty Seven Only")).toBeVisible();
   await popup.close();
 
   // delete

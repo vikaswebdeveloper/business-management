@@ -34,7 +34,8 @@ async function Content() {
   const rows = items.map((i) => {
     const sell = num(i.defaultRate);
     const buy = num(i.purchaseRate);
-    return { id: i.id, name: i.name, unit: i.unit, sell, buy, margin: sell - buy, pct: sell > 0 ? ((sell - buy) / sell) * 100 : 0, low: num(i.lowStockLevel) };
+    const gst = i.taxability === "TAXABLE" ? `${num(i.gstRate)}%` : i.taxability === "NIL" ? "Nil" : i.taxability === "EXEMPT" ? "Exempt" : "Non-GST";
+    return { id: i.id, name: i.name, unit: i.unit, hsn: i.hsn, gst, sell, buy, margin: sell - buy, pct: sell > 0 ? ((sell - buy) / sell) * 100 : 0, low: num(i.lowStockLevel) };
   });
   const priced = rows.filter((r) => r.sell > 0);
   // only selling prices go out: purchase prices and margins stay private
@@ -77,6 +78,8 @@ async function Content() {
               <TableRow>
                 <TableHead>Product</TableHead>
                 <TableHead>Unit</TableHead>
+                <TableHead>HSN</TableHead>
+                <TableHead className="text-right">GST</TableHead>
                 <TableHead className="text-right">Selling price</TableHead>
                 <TableHead className="text-right">Purchase price</TableHead>
                 <TableHead className="hidden text-right md:table-cell">Margin</TableHead>
@@ -84,11 +87,13 @@ async function Content() {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {rows.length === 0 && <EmptyRow cols={6} text="No products yet. Add them in Settings, Items." />}
+              {rows.length === 0 && <EmptyRow cols={8} text="No products yet. Add them in Settings, Items." />}
               {rows.map((r) => (
                 <TableRow key={r.id}>
                   <TableCell className="font-medium">{r.name}</TableCell>
                   <TableCell>{r.unit}</TableCell>
+                  <TableCell className="font-mono text-xs" data-hsn>{r.hsn ?? "-"}</TableCell>
+                  <TableCell className="text-right tabular-nums">{r.gst}</TableCell>
                   <TableCell className="text-right font-medium tabular-nums">{money2(r.sell)}</TableCell>
                   <TableCell className="text-right tabular-nums">{money2(r.buy)}</TableCell>
                   <TableCell className="hidden text-right tabular-nums md:table-cell">

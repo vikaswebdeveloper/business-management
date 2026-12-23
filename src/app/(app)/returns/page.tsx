@@ -15,12 +15,13 @@ import { ADJUST_REASON_LABEL } from "@/lib/constants";
 import { PageHeader, Kpi, KpiGrid } from "@/components/layout/page";
 import { DateRangeFilter } from "@/components/layout/date-range-filter";
 import { FilterBar } from "@/components/layout/filter-bar";
+import { locationFilter } from "@/lib/location";
 import { Pagination } from "@/components/layout/pagination";
 import { Loading } from "@/components/layout/loading";
 import { UnderlineTabs } from "@/components/layout/segmented";
 import { EntryDialog } from "@/components/forms/entry-dialog";
 import { AdjustmentFields, ReturnFields } from "@/components/forms/entity-fields";
-import { DeleteButton, EditLink } from "@/components/forms/row-actions";
+import { DeleteButton, EditLink, PrintLink } from "@/components/forms/row-actions";
 import { RecordCard, RecordList } from "@/components/layout/record-card";
 import { ItemLines } from "@/components/layout/item-lines";
 import { Badge } from "@/components/ui/badge";
@@ -69,7 +70,7 @@ async function ReturnButtons({ today }: { today: string }) {
   const [clients, suppliers, items] = await Promise.all([getParties("CLIENT"), getParties("SUPPLIER"), getItems()]);
   return (
     <>
-      <EntryDialog title="Client return" triggerLabel="Client return" action={saveReturn} wide>
+      <EntryDialog title="Client return" triggerLabel="Client return" action={saveReturn} wide shortcut="return">
         <ReturnFields today={today} direction="FROM_CLIENT" parties={clients} items={priced(items, "sell")} />
       </EntryDialog>
       <EntryDialog title="Supplier return" triggerLabel="Supplier return" triggerVariant="outline" action={saveReturn} wide>
@@ -99,6 +100,7 @@ type TabProps = {
 
 async function ReturnsTab({ sp, range, owner, editId, todayIso, path }: TabProps) {
   const where = returnWhere(sp, range);
+  const locP = locationFilter(); // runs alongside the queries below
   const [paged, fromClients, toSuppliers, parties, items, editRow] = await Promise.all([
     pagedRows(sp, () => db.returnDoc.count({ where }), (skip, take) =>
       db.returnDoc.findMany({
@@ -146,6 +148,7 @@ async function ReturnsTab({ sp, range, owner, editId, todayIso, path }: TabProps
           },
           { key: "party", label: "parties", options: parties.map((p) => ({ value: String(p.id), label: p.name })) },
           { key: "item", label: "items", options: items.map((i) => ({ value: String(i.id), label: i.name })) },
+          await locP,
         ]}
       />
       <KpiGrid>
@@ -170,12 +173,15 @@ async function ReturnsTab({ sp, range, owner, editId, todayIso, path }: TabProps
               { label: "Note", value: r.note, full: true },
             ]}
             actions={
-              owner ? (
-                <>
-                  <EditLink href={buildHref(path, sp, { edit: r.id })} />
-                  <DeleteButton entity="returnDoc" id={r.id} />
-                </>
-              ) : undefined
+              <>
+                <PrintLink href={`/print/return/${r.id}`} label={r.direction === "FROM_CLIENT" ? "Print credit note" : "Print debit note"} />
+                {owner && (
+                  <>
+                    <EditLink href={buildHref(path, sp, { edit: r.id })} />
+                    <DeleteButton entity="returnDoc" id={r.id} />
+                  </>
+                )}
+              </>
             }
           />
         ))}

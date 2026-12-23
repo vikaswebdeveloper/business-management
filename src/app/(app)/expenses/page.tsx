@@ -84,7 +84,7 @@ async function Content({ searchParams }: { searchParams: Promise<Record<string, 
     <>
       <PageHeader title="Expenses" description="Daily running costs - fuel, loading, rent, electricity, tea and more.">
         <DateRangeFilter from={toISODate(range.from)} to={toISODate(range.to)} today={todayIso} />
-        <EntryDialog title="New expense" triggerLabel="New entry" action={saveExpense}>
+        <EntryDialog title="New expense" triggerLabel="New entry" action={saveExpense} shortcut="expense">
           <ExpenseFields today={todayIso} categories={categories.filter((c) => c.active)} modes={modes.filter((m) => m.active)} />
         </EntryDialog>
       </PageHeader>

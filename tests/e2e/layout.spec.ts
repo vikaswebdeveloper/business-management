@@ -27,6 +27,7 @@ const PAGES = [
 
 for (const width of [768, 1024, 1280, 1440]) {
   test(`no overflow at ${width}px`, async ({ page }) => {
+    test.setTimeout(180_000); // 22 pages, each waited on until fully loaded
     await page.setViewportSize({ width, height: 900 });
     const problems: string[] = [];
     for (const p of PAGES) {

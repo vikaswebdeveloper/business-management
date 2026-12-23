@@ -1,11 +1,22 @@
 import { AmountField, DateField, Field, TextAreaField, TextField } from "@/components/forms/fields";
 import { TripFields } from "@/components/forms/trip-fields";
 import { FancySelect } from "@/components/forms/fancy-select";
-import { LineItems, type LineInit, type LineItemOption } from "@/components/forms/line-items";
+import type { LineInit, LineItemOption } from "@/components/forms/line-items";
 import { Input } from "@/components/ui/input";
+import { ItemGstFields, PartyGstFields, stateCodeOf, type ItemGstRow, type PartyGstRow } from "@/components/forms/gst-fields";
 import { ADJUST_REASONS, STAFF_KINDS, WAGE_TYPES } from "@/lib/constants";
 import { toISODate } from "@/lib/dates";
-import type { Opt, PartyOpt } from "@/lib/queries";
+import { getBusiness, type Opt, type PartyOpt } from "@/lib/queries";
+import { PartyLines } from "@/components/forms/party-tax";
+import { ExpenseGstFields } from "@/components/forms/expense-gst";
+import type { GstScheme } from "@/lib/gst";
+
+/** The business's GST settings as the entry forms need them. */
+async function taxBusiness(): Promise<{ scheme: GstScheme; state: string | null; roundOff: boolean }> {
+  const b = await getBusiness();
+  const scheme = (["REGULAR", "COMPOSITION", "UNREGISTERED"].includes(b.gstScheme) ? b.gstScheme : "UNREGISTERED") as GstScheme;
+  return { scheme, state: b.gstState || null, roundOff: b.roundOff !== "false" };
+}
 
 const toOpts = (o: Opt[]) => o.map((x) => ({ value: String(x.id), label: x.name }));
 const partyOpts = (p: PartyOpt[], withCity = true) =>
@@ -24,7 +35,7 @@ export function toLineInit(lines: { itemId: number; quantity: Dec; rate: Dec }[]
 
 // ------------------------------------------------------------------ incoming
 
-export function IncomingFields({
+export async function IncomingFields({
   today,
   parties,
   types,
@@ -50,21 +61,46 @@ export function IncomingFields({
     freight: Dec;
     billNo: string | null;
     note: string | null;
+    placeOfSupply?: string | null;
+    reverseCharge?: boolean;
+    itcEligible?: boolean;
     lines: { itemId: number; quantity: Dec; rate: Dec }[];
   } | null;
 }) {
+  const business = await taxBusiness();
   return (
     <>
       <DateField defaultValue={row ? d(row.date) : today} />
       <Field label="Type" htmlFor="f-typeId">
         <FancySelect name="typeId" options={toOpts(types)} defaultValue={String(row?.typeId ?? types[0]?.id ?? "")} placeholder="Choose type…" />
       </Field>
-      <Field label="Supplier" required full hint="Add suppliers in Settings" htmlFor="f-partyId">
-        <FancySelect name="partyId" options={partyOpts(parties)} defaultValue={row ? String(row.partyId) : ""} placeholder="Choose supplier…" required />
-      </Field>
       {trips && <TripFields places={places} row={row} defaultTo="Surat" />}
-      <LineItems items={items} initial={row ? toLineInit(row.lines) : undefined} withFreight defaultFreight={row ? s(row.freight).replace(/^0$/, "") : ""} />
-      <TextField name="billNo" label="Bill no." defaultValue={row?.billNo} />
+      <PartyLines
+        side="purchase"
+        business={business}
+        parties={parties}
+        partyOptions={partyOpts(parties)}
+        partyLabel="Supplier"
+        partyPlaceholder="Choose supplier…"
+        partyHint="Add suppliers in Settings"
+        defaultPartyId={row ? String(row.partyId) : ""}
+        defaultPlaceOfSupply={row?.placeOfSupply ?? null}
+        defaultReverseCharge={row?.reverseCharge ?? false}
+        withReverseCharge
+        items={items}
+        initial={row ? toLineInit(row.lines) : undefined}
+        withFreight
+        defaultFreight={row ? s(row.freight).replace(/^0$/, "") : ""}
+      />
+      <TextField name="billNo" label="Supplier's bill no." defaultValue={row?.billNo} />
+      <label className="flex items-start gap-2 self-end pb-2 text-sm">
+        <input type="hidden" name="itcEligible__present" value="1" />
+        <input type="checkbox" name="itcEligible" defaultChecked={row?.itcEligible ?? true} className="mt-0.5 size-4 accent-[var(--primary)]" />
+        <span>
+          Claim input tax credit
+          <span className="block text-xs text-muted-foreground">Untick for blocked credit (for example goods for personal use)</span>
+        </span>
+      </label>
       <TextAreaField name="note" label="Note" defaultValue={row?.note} />
     </>
   );
@@ -72,7 +108,7 @@ export function IncomingFields({
 
 // ------------------------------------------------------------------ outgoing
 
-export function OutgoingFields({
+export async function OutgoingFields({
   today,
   parties,
   types,
@@ -98,21 +134,47 @@ export function OutgoingFields({
     challanNo: string | null;
     status: string;
     note: string | null;
+    invoiceNo?: string | null;
+    placeOfSupply?: string | null;
+    reverseCharge?: boolean;
+    distanceKm?: number | null;
+    ewayBillNo?: string | null;
+    irn?: string | null;
+    ackNo?: string | null;
+    ackDate?: Date | null;
     lines: { itemId: number; quantity: Dec; rate: Dec }[];
   } | null;
 }) {
+  const business = await taxBusiness();
   return (
     <>
       <DateField defaultValue={row ? d(row.date) : today} />
       <Field label="Type" htmlFor="f-typeId">
         <FancySelect name="typeId" options={toOpts(types)} defaultValue={String(row?.typeId ?? types[0]?.id ?? "")} placeholder="Choose type…" />
       </Field>
-      <Field label="Client" required full htmlFor="f-partyId">
-        <FancySelect name="partyId" options={partyOpts(parties)} defaultValue={row ? String(row.partyId) : ""} placeholder="Choose client…" required />
-      </Field>
       {trips && <TripFields places={places} row={row} defaultFrom="Surat" />}
-      <LineItems items={items} initial={row ? toLineInit(row.lines) : undefined} prefillRate checkStock />
-      <TextField name="challanNo" label="Challan / invoice no." defaultValue={row?.challanNo} />
+      <PartyLines
+        side="sale"
+        business={business}
+        parties={parties}
+        partyOptions={partyOpts(parties)}
+        partyLabel="Client"
+        partyPlaceholder="Choose client…"
+        defaultPartyId={row ? String(row.partyId) : ""}
+        defaultPlaceOfSupply={row?.placeOfSupply ?? null}
+        items={items}
+        initial={row ? toLineInit(row.lines) : undefined}
+        prefillRate
+        checkStock
+      />
+      {row?.invoiceNo && (
+        <Field label={business.scheme === "REGULAR" ? "Tax invoice no." : "Bill no."}>
+          <p className="py-1.5 text-sm font-medium" data-invoice-no>
+            {row.invoiceNo}
+          </p>
+        </Field>
+      )}
+      <TextField name="challanNo" label="Challan / order no." defaultValue={row?.challanNo} hint={row ? undefined : "The invoice number is given automatically"} />
       <Field label="Order status" htmlFor="f-status">
         <FancySelect
           name="status"
@@ -124,6 +186,23 @@ export function OutgoingFields({
         />
       </Field>
       <TextAreaField name="note" label="Note" defaultValue={row?.note} />
+      {business.scheme === "REGULAR" && (
+        <details className="group rounded-xl border border-dashed p-3 sm:col-span-2" open={!!(row?.ewayBillNo || row?.irn)} data-eway>
+          <summary className="cursor-pointer text-sm font-medium">E-invoice and e-way bill</summary>
+          <p className="mt-1 text-xs text-muted-foreground">
+            Fill these after uploading the bill to the government portal. The distance is needed for the e-way bill.
+          </p>
+          <div className="mt-3 grid gap-3 sm:grid-cols-2">
+            <TextField name="distanceKm" label="Distance (km)" type="number" defaultValue={row?.distanceKm ?? ""} />
+            <TextField name="ewayBillNo" label="E-way bill no." defaultValue={row?.ewayBillNo} />
+            <TextField name="irn" label="IRN (e-invoice)" defaultValue={row?.irn} />
+            <TextField name="ackNo" label="Ack. no." defaultValue={row?.ackNo} />
+            <Field label="Ack. date" htmlFor="f-ackDate">
+              <Input id="f-ackDate" name="ackDate" type="date" defaultValue={d(row?.ackDate)} />
+            </Field>
+          </div>
+        </details>
+      )}
     </>
   );
 }
@@ -209,6 +288,12 @@ export function ExpenseFields({
     modeId: number | null;
     paidTo: string | null;
     note: string | null;
+    supplierGstin?: string | null;
+    taxable?: Dec;
+    cgst?: Dec;
+    sgst?: Dec;
+    igst?: Dec;
+    itcEligible?: boolean;
   } | null;
 }) {
   return (
@@ -222,6 +307,13 @@ export function ExpenseFields({
         <FancySelect name="modeId" options={toOpts(modes)} defaultValue={String(row?.modeId ?? modes[0]?.id ?? "")} />
       </Field>
       <TextField name="paidTo" label="Paid to" defaultValue={row?.paidTo} full />
+      <ExpenseGstFields
+        row={
+          row
+            ? { supplierGstin: row.supplierGstin ?? null, taxable: row.taxable, cgst: row.cgst, sgst: row.sgst, igst: row.igst, itcEligible: row.itcEligible ?? false, amount: row.amount }
+            : null
+        }
+      />
       <TextAreaField name="note" label="Note" defaultValue={row?.note} />
     </>
   );
@@ -287,7 +379,7 @@ export function StaffFields({
 
 // ------------------------------------------------------------------ returns & adjustments
 
-export function ReturnFields({
+export async function ReturnFields({
   today,
   direction,
   parties,
@@ -304,24 +396,29 @@ export function ReturnFields({
     reference: string | null;
     reason: string | null;
     note: string | null;
+    placeOfSupply?: string | null;
     lines: { itemId: number; quantity: Dec; rate: Dec }[];
   } | null;
 }) {
   const fromClient = direction === "FROM_CLIENT";
+  const business = await taxBusiness();
   return (
     <>
       <input type="hidden" name="direction" value={direction} />
       <DateField defaultValue={row ? d(row.date) : today} />
-      <Field label={fromClient ? "Client" : "Supplier"} required htmlFor="f-partyId">
-        <FancySelect
-          name="partyId"
-          options={partyOpts(parties, false)}
-          defaultValue={row ? String(row.partyId) : ""}
-          placeholder={fromClient ? "Choose client…" : "Choose supplier…"}
-          required
-        />
-      </Field>
-      <LineItems items={items} initial={row ? toLineInit(row.lines) : undefined} prefillRate={fromClient} />
+      <PartyLines
+        side={fromClient ? "sale" : "purchase"}
+        business={business}
+        parties={parties}
+        partyOptions={partyOpts(parties, false)}
+        partyLabel={fromClient ? "Client" : "Supplier"}
+        partyPlaceholder={fromClient ? "Choose client…" : "Choose supplier…"}
+        defaultPartyId={row ? String(row.partyId) : ""}
+        defaultPlaceOfSupply={row?.placeOfSupply ?? null}
+        items={items}
+        initial={row ? toLineInit(row.lines) : undefined}
+        prefillRate={fromClient}
+      />
       <TextField name="reference" label={fromClient ? "Against challan no." : "Against bill no."} defaultValue={row?.reference} />
       <TextField name="reason" label="Reason" defaultValue={row?.reason} placeholder="Damaged, wrong colour…" />
       <TextAreaField name="note" label="Note" defaultValue={row?.note} />
@@ -377,7 +474,7 @@ export function ItemFields({
   row,
 }: {
   units: Opt[];
-  row?: { name: string; unit: string; defaultRate: Dec; purchaseRate: Dec; lowStockLevel: Dec } | null;
+  row?: ({ name: string; unit: string; defaultRate: Dec; purchaseRate: Dec; lowStockLevel: Dec } & ItemGstRow) | null;
 }) {
   return (
     <>
@@ -388,6 +485,7 @@ export function ItemFields({
       <AmountField name="defaultRate" label="Selling price (₹)" defaultValue={s(row?.defaultRate)} required={false} />
       <AmountField name="purchaseRate" label="Purchase price (₹)" defaultValue={s(row?.purchaseRate)} required={false} />
       <AmountField name="lowStockLevel" label="Low-stock alert at" defaultValue={s(row?.lowStockLevel)} required={false} />
+      <ItemGstFields row={row} />
     </>
   );
 }
@@ -399,7 +497,7 @@ export function PartyFields({
 }: {
   type: "CLIENT" | "SUPPLIER";
   states: Opt[];
-  row?: {
+  row?: ({
     name: string;
     phone: string | null;
     city: string | null;
@@ -407,7 +505,7 @@ export function PartyFields({
     address: string | null;
     openingBalance: Dec;
     creditDays: number;
-  } | null;
+  } & PartyGstRow) | null;
 }) {
   const isClient = type === "CLIENT";
   return (
@@ -416,14 +514,7 @@ export function PartyFields({
       <TextField name="name" label="Name" required defaultValue={row?.name} full />
       <TextField name="phone" label="Phone" defaultValue={row?.phone} />
       <TextField name="city" label="City" defaultValue={row ? row.city : isClient ? "Surat" : ""} />
-      <Field label="State" htmlFor="f-state">
-        <FancySelect
-          name="state"
-          options={states.map((x) => ({ value: x.name, label: x.name }))}
-          defaultValue={row ? (row.state ?? "") : isClient ? "Gujarat" : ""}
-          placeholder="Choose state…"
-        />
-      </Field>
+      <PartyGstFields row={row} defaultState={isClient ? stateCodeOf(states.find((x) => x.name === "Gujarat")?.name ?? "Gujarat") : ""} />
       <Field label={isClient ? "Opening balance due (₹)" : "Opening balance payable (₹)"} htmlFor="f-openingBalance">
         <Input id="f-openingBalance" name="openingBalance" type="number" step="0.01" defaultValue={s(row?.openingBalance) === "0" ? "" : s(row?.openingBalance)} />
       </Field>

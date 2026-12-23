@@ -17,6 +17,10 @@ import { fmtDate, toISODate, todayDate } from "@/lib/dates";
 import { getAgeing, getExpenseByCategory, getMonthly, getPartyBalances, getStatement, getStock, getSummary, num } from "@/lib/queries";
 import { ADJUST_REASON_LABEL, CHEQUE_LABEL, STAFF_KINDS } from "@/lib/constants";
 import type { SP } from "@/lib/paginate";
+import { partyIdsAt } from "@/lib/location";
+import { getStatementGoods } from "@/lib/statement-goods";
+import { shortParticulars } from "@/lib/statement-particulars";
+import { readLoc } from "@/lib/location-filter";
 
 const STAFF_ALLOWED = ["incoming", "outgoing", "payments", "expenses", "stock", "returns", "adjustments", "prices"];
 const KINDS = [...STAFF_ALLOWED, "staff-payments", "ledger", "statement", "profit-loss", "ageing"];
@@ -272,7 +276,8 @@ export async function GET(req: NextRequest, ctx: RouteContext<"/export/[kind]">)
     }
     case "ledger": {
       const f = ledgerFilters(sp);
-      const rows = await getPartyBalances(f.type);
+      const [all, atLoc] = await Promise.all([getPartyBalances(f.type), partyIdsAt(f.loc)]);
+      const rows = atLoc ? all.filter((r) => atLoc.has(r.id)) : all;
       addSheet(
         wb,
         f.type === "CLIENT" ? "Clients" : "Suppliers",
@@ -293,8 +298,12 @@ export async function GET(req: NextRequest, ctx: RouteContext<"/export/[kind]">)
     }
     case "statement": {
       const id = Number.parseInt(String(sp.id ?? ""), 10);
-      const st = Number.isFinite(id) ? await getStatement(id) : null;
+      const [st, clientGoods, supplierGoods] = Number.isFinite(id)
+        ? await Promise.all([getStatement(id), getStatementGoods(id, true), getStatementGoods(id, false)])
+        : [null, null, null];
       if (!st) return new Response("Not found", { status: 404 });
+      // bills show their number and HSN codes, as on the statement page
+      const goods = (st.isClient ? clientGoods : supplierGoods) ?? new Map();
       const typeLabel = { OPENING: "Opening", BILL: "Bill", PAYMENT: "Payment", BOUNCED: "Bounced", RETURN: "Return" } as const;
       addSheet(
         wb,
@@ -303,14 +312,14 @@ export async function GET(req: NextRequest, ctx: RouteContext<"/export/[kind]">)
           { header: "Date", type: "date" },
           { header: "Type" },
           { header: "Ref" },
-          { header: "Details", width: 60 },
+          { header: "Particulars (HSN)", width: 50 },
           { header: "Debit", type: "money", total: true },
           { header: "Credit", type: "money", total: true },
           { header: "Balance", type: "money" },
         ],
         [
           [null, "Opening", "", "Opening balance", null, null, st.opening] as Cell[],
-          ...st.entries.map((e): Cell[] => [e.date, typeLabel[e.kind], e.ref, e.details, e.debit || null, e.credit || null, e.balance]),
+          ...st.entries.map((e): Cell[] => [e.date, typeLabel[e.kind], e.ref, shortParticulars(e, goods), e.debit || null, e.credit || null, e.balance]),
         ],
         { title: `Statement - ${st.party.name}` },
       );
@@ -400,7 +409,8 @@ export async function GET(req: NextRequest, ctx: RouteContext<"/export/[kind]">)
     }
     case "ageing": {
       const type = sp.type === "supplier" ? "SUPPLIER" : "CLIENT";
-      const a = await getAgeing(type, today);
+      const [a, atLoc] = await Promise.all([getAgeing(type, today), partyIdsAt(readLoc(sp.loc))]);
+      if (atLoc) a.rows = a.rows.filter((r) => atLoc.has(r.id));
       addSheet(
         wb,
         "Ageing",

@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Field } from "@/components/forms/fields";
+import { BusinessGstFields, type BusinessGstValues } from "@/components/forms/gst-fields";
 import { useFormAction } from "@/components/forms/use-form-action";
 import { saveBusinessSettings } from "@/app/actions";
 import { addOption } from "@/app/actions";
@@ -14,7 +15,7 @@ export function BusinessForm({
   trips,
 }: {
   trips: boolean;
-  values: { businessName: string; address: string; phone: string; email: string; gstin: string; invoiceFooter: string; whatsappTemplate: string };
+  values: { businessName: string; address: string; phone: string; email: string; invoiceFooter: string; whatsappTemplate: string } & BusinessGstValues;
 }) {
   const [saved, setSaved] = useState(false);
   const { onSubmit, pending, error, setError } = useFormAction(saveBusinessSettings, () => {
@@ -43,9 +44,13 @@ export function BusinessForm({
       <Field label="Email" htmlFor="b-email">
         <Input id="b-email" name="email" type="email" defaultValue={values.email} />
       </Field>
-      <Field label="GSTIN" hint="Optional - shown on invoices when filled" htmlFor="b-gstin">
-        <Input id="b-gstin" name="gstin" defaultValue={values.gstin} />
-      </Field>
+      <section className="grid gap-3 rounded-lg border p-4 sm:col-span-2" aria-labelledby="gst-heading">
+        <div>
+          <h2 id="gst-heading" className="text-sm font-semibold">GST</h2>
+          <p className="text-xs text-muted-foreground">Used on tax invoices and for working out CGST, SGST and IGST.</p>
+        </div>
+        <BusinessGstFields values={values} />
+      </section>
       <Field label="Footer / terms on invoices" full htmlFor="b-invoiceFooter">
         <Textarea id="b-invoiceFooter" name="invoiceFooter" rows={2} defaultValue={values.invoiceFooter} />
       </Field>

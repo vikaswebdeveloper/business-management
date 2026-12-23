@@ -11,7 +11,8 @@ import type { ActionState } from "@/lib/action-types";
 import { cn } from "@/lib/utils";
 
 /**
- * "New" dialogs open from a button. Edit dialogs are driven by the URL (?edit=<id>), one per page.
+ * "New" dialogs open from a button, or from the URL (?new=<shortcut>, used by the keyboard shortcuts).
+ * Edit dialogs are driven by the URL (?edit=<id>), one per page.
  */
 export function EntryDialog({
   title,
@@ -23,6 +24,7 @@ export function EntryDialog({
   wide,
   submitLabel,
   id,
+  shortcut,
   children,
 }: {
   title: string;
@@ -34,24 +36,32 @@ export function EntryDialog({
   wide?: boolean;
   submitLabel?: string;
   id?: number;
+  /** opens this "New" dialog when the URL has ?new=<shortcut> (e.g. F8 goes to /outgoing?new=sale) */
+  shortcut?: string;
   children: React.ReactNode;
 }) {
   const router = useRouter();
   const pathname = usePathname();
   const sp = useSearchParams();
   const [open, setOpen] = useState(!!edit);
+  const fromUrl = !edit && !!shortcut && sp.get("new") === shortcut;
+  const isOpen = open || fromUrl;
 
-  function closeEdit() {
+  function dropParam(key: string) {
     const p = new URLSearchParams(sp.toString());
-    p.delete(editParam);
+    p.delete(key);
     const qs = p.toString();
     router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
   }
+  const closeEdit = () => dropParam(editParam);
 
   const { onSubmit, pending, error, setError } = useFormAction(action, (form) => {
     setOpen(false);
     if (edit) closeEdit();
-    else form.reset();
+    else {
+      form.reset();
+      if (fromUrl) dropParam("new");
+    }
   });
 
   function onOpenChange(next: boolean) {
@@ -59,6 +69,7 @@ export function EntryDialog({
     if (!next) {
       setError(null);
       if (edit) closeEdit();
+      else if (fromUrl) dropParam("new");
     }
   }
 
@@ -70,7 +81,7 @@ export function EntryDialog({
           {triggerLabel}
         </Button>
       )}
-      <Dialog open={open} onOpenChange={onOpenChange}>
+      <Dialog open={isOpen} onOpenChange={onOpenChange}>
         <DialogContent className={cn("gap-0 overflow-hidden p-0", wide ? "sm:max-w-2xl" : "sm:max-w-lg")}>
           <DialogHeader className="px-4 pt-4 pb-3">
             <DialogTitle className="text-base">{title}</DialogTitle>

@@ -20,6 +20,7 @@
     "db:setup-accounts": "tsx prisma/setup-accounts.ts",
     "db:reset-demo": "tsx prisma/reset-demo.ts",
     "db:sample-payments": "tsx prisma/add-sample-payments.ts",
+    "db:reseed-business": "tsx prisma/reseed-business.ts",
     "test:integration": "vitest run --config vitest.integration.config.mts"
   },
   "dependencies": {

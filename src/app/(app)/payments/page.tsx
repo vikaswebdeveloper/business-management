@@ -14,6 +14,7 @@ import { savePayment } from "@/app/actions";
 import { PageHeader, Panel, Kpi, KpiGrid } from "@/components/layout/page";
 import { DateRangeFilter } from "@/components/layout/date-range-filter";
 import { FilterBar } from "@/components/layout/filter-bar";
+import { locationFilter } from "@/lib/location";
 import { Pagination } from "@/components/layout/pagination";
 import { Loading } from "@/components/layout/loading";
 import { EntryDialog } from "@/components/forms/entry-dialog";
@@ -41,6 +42,7 @@ async function Content({ searchParams }: { searchParams: Promise<Record<string, 
   const user = await requireUser();
   const owner = isOwner(user);
   const where = paymentWhere(sp, range);
+  const locP = locationFilter(); // runs alongside the queries below
   const editId = owner && typeof sp.edit === "string" ? Number.parseInt(sp.edit, 10) : NaN;
 
   const [paged, inAgg, outAgg, chartRows, pending, parties, modes, terms, byMode, byTerm, editRow] = await Promise.all([
@@ -64,6 +66,7 @@ async function Content({ searchParams }: { searchParams: Promise<Record<string, 
     Number.isFinite(editId) ? db.payment.findUnique({ where: { id: editId } }) : Promise.resolve(null),
   ]);
   const { rows, info } = paged;
+  const locF = await locP;
   const total = info.total;
 
   const months = monthsBetween(range.from, range.to);
@@ -90,10 +93,10 @@ async function Content({ searchParams }: { searchParams: Promise<Record<string, 
     <>
       <PageHeader title="Payments" description="Money received from clients and paid to suppliers - cash, online, bank or cheque; daily, monthly or partial.">
         <DateRangeFilter from={toISODate(range.from)} to={toISODate(range.to)} today={todayIso} />
-        <EntryDialog title="Payment received" triggerLabel="Received" action={savePayment}>
+        <EntryDialog title="Payment received" triggerLabel="Received" action={savePayment} shortcut="receipt">
           <PaymentFields today={todayIso} direction="IN" parties={clients.filter((p) => p.active)} modes={modes.filter((m) => m.active)} terms={terms.filter((m) => m.active)} />
         </EntryDialog>
-        <EntryDialog title="Payment made" triggerLabel="Paid" triggerVariant="outline" action={savePayment}>
+        <EntryDialog title="Payment made" triggerLabel="Paid" triggerVariant="outline" action={savePayment} shortcut="payment">
           <PaymentFields today={todayIso} direction="OUT" parties={suppliers.filter((p) => p.active)} modes={modes.filter((m) => m.active)} terms={terms.filter((m) => m.active)} />
         </EntryDialog>
       </PageHeader>
@@ -134,6 +137,7 @@ async function Content({ searchParams }: { searchParams: Promise<Record<string, 
               { value: "BOUNCED", label: "Bounced" },
             ],
           },
+          locF,
         ]}
       />
       <KpiGrid>

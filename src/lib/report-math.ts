@@ -178,3 +178,11 @@ export function costOfSales(cost: Map<number, number>, m: QtyMoves): { cogs: num
   const r2 = (n: number) => Math.round(n * 100) / 100 + 0;
   return { cogs: r2(cogs), stockLoss: r2(stockLoss) };
 }
+
+/**
+ * An expense as a cost. With input tax credit the GST on the bill is claimed back, so only the taxable value is a
+ * cost; without it the whole bill is.
+ */
+export function expenseCost(e: { itcEligible: boolean; amount: unknown; taxable: unknown }): number {
+  return e.itcEligible ? Number(e.taxable ?? 0) : Number(e.amount ?? 0);
+}

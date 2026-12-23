@@ -8,6 +8,8 @@ import { fresh } from "@/lib/request";
 import { fmtDate, todayDate } from "@/lib/dates";
 import { paginate } from "@/lib/paginate";
 import { getBusiness, getStatement } from "@/lib/queries";
+import { getStatementGoods } from "@/lib/statement-goods";
+import { shortParticulars } from "@/lib/statement-particulars";
 import { fillTemplate } from "@/lib/whatsapp";
 import { money } from "@/lib/money";
 import { PageHeader, Panel, Kpi, KpiGrid, EmptyRow, TableWrap } from "@/components/layout/page";
@@ -42,9 +44,16 @@ async function Content({
   await requireOwner();
   const partyId = Number.parseInt(id, 10);
   if (!Number.isFinite(partyId)) notFound();
-  const [st, business] = await Promise.all([getStatement(partyId), getBusiness()]);
+  const [st, business, clientGoods, supplierGoods] = await Promise.all([
+    getStatement(partyId),
+    getBusiness(),
+    // the party's type is not known yet: fetch the goods of both sides at once rather than one after the other
+    getStatementGoods(partyId, true),
+    getStatementGoods(partyId, false),
+  ]);
   if (!st) notFound();
   const { party, isClient } = st;
+  const goods = isClient ? clientGoods : supplierGoods;
   const newestFirst = [...st.entries].reverse();
   const { rows, info } = paginate(newestFirst, sp);
   const showOpening = info.page === info.pages;
@@ -92,7 +101,7 @@ async function Content({
               <TableRow>
                 <TableHead>Date</TableHead>
                 <TableHead>Type</TableHead>
-                <TableHead>Details</TableHead>
+                <TableHead>Particulars (HSN)</TableHead>
                 <TableHead className="text-right">Debit</TableHead>
                 <TableHead className="text-right">Credit</TableHead>
                 <TableHead className="text-right">Balance</TableHead>
@@ -104,9 +113,12 @@ async function Content({
                 <TableRow key={e.key}>
                   <TableCell className="tabular-nums">{fmtDate(e.date)}</TableCell>
                   <TableCell>{kindBadge(e.kind)}</TableCell>
-                  <TableCell className={cn("max-w-md whitespace-normal", e.kind === "BOUNCED" && "text-muted-foreground line-through")}>
-                    {e.ref && <span className="mr-1 font-medium">{e.ref}</span>}
-                    {e.details}
+                  <TableCell
+                    className={cn("max-w-md whitespace-normal", e.kind === "BOUNCED" && "text-muted-foreground line-through")}
+                    title={[e.ref, e.details].filter(Boolean).join(" - ")}
+                    data-particulars
+                  >
+                    {shortParticulars(e, goods)}
                   </TableCell>
                   <TableCell className="text-right tabular-nums">{e.debit ? money(e.debit) : ""}</TableCell>
                   <TableCell className="text-right tabular-nums">{e.credit ? money(e.credit) : ""}</TableCell>

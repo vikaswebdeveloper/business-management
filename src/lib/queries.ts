@@ -11,7 +11,7 @@ import {
   todayDate,
   type DateRange,
 } from "@/lib/dates";
-import { ageBills, averageCosts, costOfSales, foldToOther, type AgeBuckets } from "@/lib/report-math";
+import { ageBills, averageCosts, costOfSales, expenseCost, foldToOther, type AgeBuckets } from "@/lib/report-math";
 import { DEFAULT_WHATSAPP_TEMPLATE } from "@/lib/whatsapp";
 import { BUSINESS_KEYS } from "@/lib/constants";
 
@@ -27,19 +27,33 @@ const dr = (r: DateRange) => ({ gte: r.from, lte: r.to });
 
 export type Business = Record<(typeof BUSINESS_KEYS)[number], string>;
 
-export async function getBusiness(): Promise<Business> {
+/** The business details and GST settings, fetched once per request. */
+export const getBusiness = cache(async (): Promise<Business> => {
   const rows = await db.setting.findMany();
   const m = new Map(rows.map((r) => [r.key, r.value]));
+  const gstin = (m.get("gstin") ?? "").trim().toUpperCase();
   return {
     businessName: m.get("businessName") || "Business Manager",
     address: m.get("address") ?? "",
     phone: m.get("phone") ?? "",
     email: m.get("email") ?? "",
-    gstin: m.get("gstin") ?? "",
+    gstin: gstin,
+    // a business with a GSTIN is on the regular scheme unless it says otherwise
+    gstScheme: m.get("gstScheme") || (gstin ? "REGULAR" : "UNREGISTERED"),
+    gstState: m.get("gstState") || (gstin ? gstin.slice(0, 2) : ""),
+    legalName: m.get("legalName") ?? "",
+    pan: m.get("pan") || (gstin ? gstin.slice(2, 12) : ""),
+    pincode: m.get("pincode") ?? "",
+    invoicePrefix: m.get("invoicePrefix") || "INV",
+    roundOff: m.get("roundOff") || "true",
+    eInvoice: m.get("eInvoice") || "false",
+    bankName: m.get("bankName") ?? "",
+    bankAccount: m.get("bankAccount") ?? "",
+    bankIfsc: m.get("bankIfsc") ?? "",
     invoiceFooter: m.get("invoiceFooter") ?? "",
     whatsappTemplate: m.get("whatsappTemplate") || DEFAULT_WHATSAPP_TEMPLATE,
   };
-}
+});
 
 // ------------------------------------------------------------------ lookups
 
@@ -62,7 +76,20 @@ async function fetchOptions(kind: string, opts?: { includeInactive?: boolean; ke
 /** All options of a kind, active or not, fetched once per request. */
 const allOptions = cache((kind: string) => fetchOptions(kind, { includeInactive: true }));
 
-export type ItemOpt = { id: number; name: string; unit: string; defaultRate: number; purchaseRate: number; active: boolean };
+export type ItemOpt = {
+  id: number;
+  name: string;
+  unit: string;
+  defaultRate: number;
+  purchaseRate: number;
+  active: boolean;
+  // GST (see src/lib/gst.ts)
+  hsn: string | null;
+  gstRate: number;
+  cessRate: number;
+  taxability: string;
+  rateIncludesTax: boolean;
+};
 
 /** line-item options priced for purchases (supplier returns and incoming) or sales */
 export function priced(items: ItemOpt[], kind: "sell" | "buy") {
@@ -75,10 +102,32 @@ export async function getItems(opts?: { includeInactive?: boolean; keepIds?: num
     where: opts?.includeInactive ? {} : { OR: [{ active: true }, ...(keep.length ? [{ id: { in: keep } }] : [])] },
     orderBy: { name: "asc" },
   });
-  return rows.map((r) => ({ id: r.id, name: r.name, unit: r.unit, defaultRate: num(r.defaultRate), purchaseRate: num(r.purchaseRate), active: r.active }));
+  return rows.map((r) => ({
+    id: r.id,
+    name: r.name,
+    unit: r.unit,
+    defaultRate: num(r.defaultRate),
+    purchaseRate: num(r.purchaseRate),
+    active: r.active,
+    hsn: r.hsn,
+    gstRate: num(r.gstRate),
+    cessRate: num(r.cessRate),
+    taxability: r.taxability,
+    rateIncludesTax: r.rateIncludesTax,
+  }));
 }
 
-export type PartyOpt = { id: number; name: string; city: string | null; state: string | null; type: string; active: boolean };
+export type PartyOpt = {
+  id: number;
+  name: string;
+  city: string | null;
+  state: string | null;
+  type: string;
+  active: boolean;
+  gstType: string;
+  gstin: string | null;
+  stateCode: string | null;
+};
 
 export async function getParties(type?: "CLIENT" | "SUPPLIER", opts?: { includeInactive?: boolean; keepIds?: number[] }): Promise<PartyOpt[]> {
   const keep = opts?.keepIds ?? [];
@@ -89,7 +138,7 @@ export async function getParties(type?: "CLIENT" | "SUPPLIER", opts?: { includeI
     },
     orderBy: { name: "asc" },
   });
-  return rows.map((r) => ({ id: r.id, name: r.name, city: r.city, state: r.state, type: r.type, active: r.active }));
+  return rows.map((r) => ({ id: r.id, name: r.name, city: r.city, state: r.state, type: r.type, active: r.active, gstType: r.gstType, gstin: r.gstin, stateCode: r.stateCode }));
 }
 
 // ------------------------------------------------------------------ summary
@@ -127,13 +176,20 @@ function itemCosts(asOf: Date): Promise<Map<number, number>> {
 
 const itemCostsOn = cache(async (iso: string): Promise<Map<number, number>> => {
   const asOf = new Date(iso);
-  const [items, bought] = await Promise.all([
+  const [items, bought, blocked] = await Promise.all([
     db.item.findMany({ select: { id: true, purchaseRate: true } }),
     db.incomingLine.groupBy({ by: ["itemId"], where: { incoming: { date: { lte: asOf } } }, _sum: { quantity: true, amount: true } }),
+    // GST on purchases whose input tax credit cannot be claimed is part of what the goods cost
+    db.incomingLine.groupBy({
+      by: ["itemId"],
+      where: { incoming: { date: { lte: asOf }, itcEligible: false } },
+      _sum: { cgst: true, sgst: true, igst: true, cess: true },
+    }),
   ]);
+  const extra = new Map(blocked.map((x) => [x.itemId, num(x._sum.cgst) + num(x._sum.sgst) + num(x._sum.igst) + num(x._sum.cess)]));
   return averageCosts(
     items.map((i) => ({ itemId: i.id, fallback: num(i.purchaseRate) })),
-    bought.map((x) => ({ itemId: x.itemId, qty: num(x._sum.quantity), amount: num(x._sum.amount) })),
+    bought.map((x) => ({ itemId: x.itemId, qty: num(x._sum.quantity), amount: num(x._sum.amount) + (extra.get(x.itemId) ?? 0) })),
   );
 });
 
@@ -148,26 +204,42 @@ async function periodMoves(r: DateRange) {
   return { sold: q(sold), returnedByClients: q(back), adjusted: q(adj) };
 }
 
+/**
+ * Expenses as a cost and as cash. With input tax credit the GST on the bill is claimed back, so only the taxable
+ * value is a cost; without it the whole bill is. The cash paid is always the whole bill.
+ */
+function expenseTotals(groups: { itcEligible: boolean; _sum: { amount: unknown; taxable: unknown } }[]) {
+  let cost = 0;
+  let cash = 0;
+  for (const g of groups) {
+    cost += expenseCost({ itcEligible: g.itcEligible, amount: g._sum.amount, taxable: g._sum.taxable });
+    cash += num(g._sum.amount);
+  }
+  return { cost, cash };
+}
+
 export async function getSummary(r: DateRange): Promise<Summary> {
   const where = { date: dr(r) };
   const [out, inc, rets, exp, staff, pays, cost, moves] = await Promise.all([
-    db.outgoing.aggregate({ where, _sum: { amount: true } }),
-    db.incoming.aggregate({ where, _sum: { amount: true, freight: true } }),
-    db.returnDoc.groupBy({ by: ["direction"], where, _sum: { amount: true } }),
-    db.expense.aggregate({ where, _sum: { amount: true } }),
+    // sales, purchases and returns count their taxable value: GST collected is owed to the government, not income
+    db.outgoing.aggregate({ where, _sum: { taxable: true } }),
+    db.incoming.aggregate({ where, _sum: { taxable: true, freight: true } }),
+    db.returnDoc.groupBy({ by: ["direction"], where, _sum: { taxable: true } }),
+    db.expense.groupBy({ by: ["itcEligible"], where, _sum: { amount: true, taxable: true } }),
     db.staffPayment.aggregate({ where, _sum: { amount: true } }),
     db.payment.groupBy({ by: ["direction"], where: { ...where, ...notBounced }, _sum: { amount: true } }),
     itemCosts(r.to),
     periodMoves(r),
   ]);
   const byDir = (rows: { direction: string; _sum: { amount: unknown } }[], d: string) => num(rows.find((x) => x.direction === d)?._sum.amount);
-  const grossSales = num(out._sum.amount);
-  const salesReturns = byDir(rets, "FROM_CLIENT");
+  const retDir = (d: string) => num(rets.find((x) => x.direction === d)?._sum.taxable);
+  const grossSales = num(out._sum.taxable);
+  const salesReturns = retDir("FROM_CLIENT");
   const sales = grossSales - salesReturns;
-  const grossPurchases = num(inc._sum.amount);
-  const purchaseReturns = byDir(rets, "TO_SUPPLIER");
+  const grossPurchases = num(inc._sum.taxable);
+  const purchaseReturns = retDir("TO_SUPPLIER");
   const freight = num(inc._sum.freight);
-  const expenses = num(exp._sum.amount);
+  const { cost: expenses, cash: expensesPaid } = expenseTotals(exp);
   const staffTotal = num(staff._sum.amount);
   const { cogs, stockLoss } = costOfSales(cost, moves);
   const grossProfit = sales - cogs;
@@ -186,7 +258,7 @@ export async function getSummary(r: DateRange): Promise<Summary> {
     staff: staffTotal,
     netProfit: grossProfit - freight - stockLoss - expenses - staffTotal,
     cashIn: byDir(pays, "IN"),
-    cashOut: byDir(pays, "OUT") + expenses + staffTotal,
+    cashOut: byDir(pays, "OUT") + expensesPaid + staffTotal,
   };
 }
 
@@ -196,10 +268,10 @@ export type MonthRow = { month: string; sales: number; purchases: number; cogs: 
 export async function getMonthly(r: DateRange): Promise<MonthRow[]> {
   const where = { date: dr(r) };
   const [out, inc, ret, exp, staff, soldLines, backLines, adj, cost] = await Promise.all([
-    db.outgoing.findMany({ where, select: { date: true, amount: true } }),
-    db.incoming.findMany({ where, select: { date: true, amount: true, freight: true } }),
-    db.returnDoc.findMany({ where, select: { date: true, amount: true, direction: true } }),
-    db.expense.findMany({ where, select: { date: true, amount: true } }),
+    db.outgoing.findMany({ where, select: { date: true, taxable: true } }),
+    db.incoming.findMany({ where, select: { date: true, taxable: true, freight: true } }),
+    db.returnDoc.findMany({ where, select: { date: true, taxable: true, direction: true } }),
+    db.expense.findMany({ where, select: { date: true, amount: true, taxable: true, itcEligible: true } }),
     db.staffPayment.findMany({ where, select: { date: true, amount: true } }),
     db.outgoingLine.findMany({ where: { outgoing: where }, select: { itemId: true, quantity: true, outgoing: { select: { date: true } } } }),
     db.returnLine.findMany({ where: { returnDoc: { ...where, direction: "FROM_CLIENT" } }, select: { itemId: true, quantity: true, returnDoc: { select: { date: true } } } }),
@@ -215,23 +287,23 @@ export async function getMonthly(r: DateRange): Promise<MonthRow[]> {
     if (i !== undefined) fn(rows[i]);
   };
   const unit = (id: number) => cost.get(id) ?? 0;
-  for (const o of out) add(o.date, (x) => (x.sales += num(o.amount)));
+  for (const o of out) add(o.date, (x) => (x.sales += num(o.taxable)));
   for (const o of inc) {
     add(o.date, (x) => {
-      x.purchases += num(o.amount) + num(o.freight);
+      x.purchases += num(o.taxable) + num(o.freight);
       x.expenses += num(o.freight); // freight is a cost of buying, counted when it is paid for
     });
   }
   for (const o of ret) {
     add(o.date, (x) => {
-      if (o.direction === "FROM_CLIENT") x.sales -= num(o.amount);
-      else x.purchases -= num(o.amount);
+      if (o.direction === "FROM_CLIENT") x.sales -= num(o.taxable);
+      else x.purchases -= num(o.taxable);
     });
   }
   for (const l of soldLines) add(l.outgoing.date, (x) => (x.cogs += num(l.quantity) * unit(l.itemId)));
   for (const l of backLines) add(l.returnDoc.date, (x) => (x.cogs -= num(l.quantity) * unit(l.itemId)));
   for (const a of adj) add(a.date, (x) => (x.expenses -= num(a.quantity) * unit(a.itemId))); // damage and shortage are losses
-  for (const o of exp) add(o.date, (x) => (x.expenses += num(o.amount)));
+  for (const o of exp) add(o.date, (x) => (x.expenses += expenseCost(o)));
   for (const o of staff) add(o.date, (x) => (x.expenses += num(o.amount)));
   const paise = (v: number) => Math.round(v * 100) / 100;
   for (const row of rows) {
@@ -263,14 +335,16 @@ export async function getCategoryOrder(): Promise<string[]> {
 
 export async function getExpenseByCategory(r: DateRange, includeStaff: boolean): Promise<Slice[]> {
   const [groups, cats, staff, order] = await Promise.all([
-    db.expense.groupBy({ by: ["categoryId"], where: { date: dr(r) }, _sum: { amount: true } }),
+    db.expense.groupBy({ by: ["categoryId", "itcEligible"], where: { date: dr(r) }, _sum: { amount: true, taxable: true } }),
     allOptions("EXPENSE_CATEGORY"),
     includeStaff ? db.staffPayment.aggregate({ where: { date: dr(r) }, _sum: { amount: true } }) : Promise.resolve(null),
     getCategoryOrder(),
   ]);
   const names = new Map(cats.map((c) => [c.id, c.name]));
-  const raw: Slice[] = groups
-    .map((g) => ({ name: names.get(g.categoryId) ?? "Other", value: num(g._sum.amount) }))
+  const byCat = new Map<number, number>();
+  for (const g of groups) byCat.set(g.categoryId, (byCat.get(g.categoryId) ?? 0) + expenseCost({ itcEligible: g.itcEligible, amount: g._sum.amount, taxable: g._sum.taxable }));
+  const raw: Slice[] = [...byCat]
+    .map(([id, value]) => ({ name: names.get(id) ?? "Other", value }))
     .filter((g) => g.value > 0);
   if (staff && num(staff._sum.amount) > 0) raw.push({ name: "Staff", value: num(staff._sum.amount) });
   const folded = foldToOther(raw, 6);

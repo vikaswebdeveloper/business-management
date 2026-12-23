@@ -45,10 +45,13 @@ export async function assertOwned(
   await check("The selected staff member", uniq(ids.staff), (x) => tx.staff.count({ where: { id: { in: x } } }));
 }
 
-export async function run(fn: (tx: Tx) => Promise<void>): Promise<ActionState> {
+/** fn may return the id of the record it created, which is passed back to the form. */
+export async function run(fn: (tx: Tx) => Promise<void | number>): Promise<ActionState> {
+  let id: number | undefined;
   try {
     await db.$transaction(async (tx) => {
-      await fn(tx);
+      const r = await fn(tx);
+      if (typeof r === "number") id = r;
     });
   } catch (e) {
     if (e instanceof InputError) return { ok: false, error: e.message };
@@ -59,7 +62,7 @@ export async function run(fn: (tx: Tx) => Promise<void>): Promise<ActionState> {
     return { ok: false, error: "Could not save. Please try again." };
   }
   revalidatePath("/", "layout");
-  return { ok: true, at: Date.now() };
+  return { ok: true, at: Date.now(), ...(id !== undefined ? { id } : {}) };
 }
 
 /** Same as run(), for work that is not inside one business (organisations, businesses, users). Uses the plain client. */

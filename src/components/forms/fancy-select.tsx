@@ -20,7 +20,11 @@ type Props = {
   triggerClassName?: string;
   ariaLabel?: string;
   id?: string;
+  /** an extra last entry such as "+ Add new product"; picking it calls onSelect and keeps the current value */
+  addNew?: { label: string; onSelect: () => void };
 };
+
+const ADD_NEW = "__add_new__";
 
 /** Styled dropdown used everywhere. Submits through a hidden input when `name` is given. */
 export function FancySelect({
@@ -37,6 +41,7 @@ export function FancySelect({
   triggerClassName,
   ariaLabel,
   id,
+  addNew,
 }: Props) {
   const [inner, setInner] = useState(defaultValue);
   const current = value ?? inner;
@@ -47,6 +52,10 @@ export function FancySelect({
         value={current === "" ? null : current}
         onValueChange={(v) => {
           const next = (v as string | null) ?? "";
+          if (next === ADD_NEW) {
+            addNew?.onSelect();
+            return;
+          }
           setInner(next);
           onValueChange?.(next);
         }}
@@ -76,6 +85,11 @@ export function FancySelect({
               {o.label}
             </SelectItem>
           ))}
+          {addNew && (
+            <SelectItem value={ADD_NEW} data-add-new className="font-medium text-primary">
+              {addNew.label}
+            </SelectItem>
+          )}
         </SelectContent>
       </Select>
     </div>

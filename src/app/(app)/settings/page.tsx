@@ -136,6 +136,8 @@ async function ItemsTab({ sp, editId, path }: SubProps) {
               <TableRow>
                 <TableHead>Name</TableHead>
                 <TableHead>Unit</TableHead>
+                <TableHead>HSN</TableHead>
+                <TableHead className="text-right">GST</TableHead>
                 <TableHead className="text-right">Selling price</TableHead>
                 <TableHead className="text-right">Purchase price</TableHead>
                 <TableHead className="text-right">Low-stock level</TableHead>
@@ -144,11 +146,15 @@ async function ItemsTab({ sp, editId, path }: SubProps) {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {rows.length === 0 && <EmptyRow cols={7} text="No items yet." />}
+              {rows.length === 0 && <EmptyRow cols={9} text="No items yet." />}
               {rows.map((r) => (
                 <TableRow key={r.id} className={cn(!r.active && "opacity-60")}>
                   <TableCell className="font-medium">{r.name}</TableCell>
                   <TableCell>{r.unit}</TableCell>
+                  <TableCell className="font-mono text-xs" data-hsn>{r.hsn ?? <span className="text-muted-foreground">-</span>}</TableCell>
+                  <TableCell className="text-right tabular-nums" data-gst-rate>
+                    {r.taxability === "TAXABLE" ? `${Number(r.gstRate)}%` : r.taxability === "NIL" ? "Nil" : r.taxability === "EXEMPT" ? "Exempt" : "Non-GST"}
+                  </TableCell>
                   <TableCell className="text-right tabular-nums">{money2(r.defaultRate)}</TableCell>
                   <TableCell className="text-right tabular-nums">{money2(r.purchaseRate)}</TableCell>
                   <TableCell className="text-right tabular-nums">{qty(r.lowStockLevel)}</TableCell>
@@ -200,13 +206,14 @@ async function PartiesTab({ type, sp, editId, path }: SubProps & { type: "CLIENT
                 <TableHead>Name</TableHead>
                 <TableHead>Phone</TableHead>
                 <TableHead>City / State</TableHead>
+                <TableHead>GSTIN</TableHead>
                 <TableHead className="text-right">Opening balance</TableHead>
                 <TableHead>Status</TableHead>
                 <TableHead className="w-32" />
               </TableRow>
             </TableHeader>
             <TableBody>
-              {rows.length === 0 && <EmptyRow cols={6} text={`No ${label.toLowerCase()}s yet.`} />}
+              {rows.length === 0 && <EmptyRow cols={7} text={`No ${label.toLowerCase()}s yet.`} />}
               {rows.map((r) => (
                 <TableRow key={r.id} className={cn(!r.active && "opacity-60")}>
                   <TableCell>
@@ -216,6 +223,7 @@ async function PartiesTab({ type, sp, editId, path }: SubProps & { type: "CLIENT
                   </TableCell>
                   <TableCell>{r.phone}</TableCell>
                   <TableCell>{[r.city, r.state].filter(Boolean).join(", ")}</TableCell>
+                  <TableCell className="font-mono text-xs" data-gstin>{r.gstin ?? <span className="font-sans text-muted-foreground">Unregistered</span>}</TableCell>
                   <TableCell className="text-right tabular-nums">{money(r.openingBalance)}</TableCell>
                   <TableCell>{r.active ? <Badge variant="outline">Active</Badge> : <Badge variant="secondary">Inactive</Badge>}</TableCell>
                   <TableCell>

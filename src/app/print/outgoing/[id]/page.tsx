@@ -2,14 +2,15 @@ import { Suspense } from "react";
 import { notFound } from "next/navigation";
 import type { Metadata } from "next";
 import { db } from "@/lib/db";
+import { withCancelled } from "@/lib/tenant";
 import { requireUser } from "@/lib/auth";
 import { fresh } from "@/lib/request";
-import { getBusiness, num } from "@/lib/queries";
+import { getBusiness } from "@/lib/queries";
 import { fmtDate } from "@/lib/dates";
 import { PrintShell } from "@/components/print/print-shell";
-import { DocumentSheet } from "@/components/print/document-sheet";
+import { TaxSheet, sheetLine, sheetTotals } from "@/components/print/tax-sheet";
 
-export const metadata: Metadata = { title: "Delivery challan" };
+export const metadata: Metadata = { title: "Tax invoice" };
 
 export default function Page({ params }: PageProps<"/print/outgoing/[id]">) {
   return (
@@ -26,34 +27,42 @@ async function Content({ params }: { params: Promise<{ id: string }> }) {
   const n = Number.parseInt(id, 10);
   if (!Number.isFinite(n)) notFound();
   const [doc, business] = await Promise.all([
-    db.outgoing.findUnique({ where: { id: n }, include: { party: true, type: true, lines: { include: { item: true } } } }),
+    // a cancelled invoice can still be printed, clearly marked
+    db.outgoing.findFirst({ where: withCancelled({ id: n }), include: { party: true, type: true, lines: { include: { item: true }, orderBy: { id: "asc" } } } }),
     getBusiness(),
   ]);
   if (!doc) notFound();
-  const total = num(doc.amount);
+  const totals = sheetTotals(doc);
+  // a regular dealer issues a tax invoice; a composition or unregistered business issues a bill of supply
+  const chargesTax = business.gstScheme === "REGULAR";
+  const title = `${chargesTax ? "Tax invoice" : "Bill of supply"}${doc.cancelled ? " - Cancelled" : ""}`;
   return (
-    <PrintShell toolbarTitle="Invoice / challan - print or save as PDF">
-      <DocumentSheet
+    <PrintShell toolbarTitle={`${title} - print or save as PDF`}>
+      <TaxSheet
         business={business}
-        title="Invoice / delivery challan"
+        title={title}
         meta={[
-          ["Challan no.", doc.challanNo ?? `#${doc.id}`],
+          ["Invoice no.", doc.invoiceNo ?? doc.challanNo ?? `#${doc.id}`],
           ["Date", fmtDate(doc.date)],
-          ["Type", doc.type?.name ?? "-"],
-          ["Status", doc.status === "PENDING" ? "Pending" : "Delivered"],
-          ["Vehicle", doc.truckNo ?? "-"],
-          ["Driver", doc.driverName ?? "-"],
-          ["Route", doc.fromPlace || doc.toPlace ? `${doc.fromPlace ?? "?"} to ${doc.toPlace ?? "?"}` : "-"],
+          ...(doc.challanNo && doc.invoiceNo ? ([["Challan no.", doc.challanNo]] as [string, string][]) : []),
+          ...(doc.truckNo ? ([["Vehicle", doc.truckNo]] as [string, string][]) : []),
+          ...(doc.status === "PENDING" && !doc.cancelled ? ([["Status", "Pending"]] as [string, string][]) : []),
+          ...(doc.cancelled
+            ? ([["Cancelled", `${doc.cancelledAt ? fmtDate(doc.cancelledAt) : ""}${doc.cancelReason ? ` · ${doc.cancelReason}` : ""}`]] as [string, string][])
+            : []),
         ]}
-        partyLabel="Bill to / deliver to"
+        partyLabel="Bill to"
         party={doc.party}
-        lines={doc.lines.map((l) => ({ name: l.item.name, unit: l.item.unit, quantity: l.quantity, rate: l.rate, amount: l.amount }))}
-        subtotal={total}
-        total={total}
+        placeOfSupply={doc.placeOfSupply}
+        reverseCharge={doc.reverseCharge}
+        lines={doc.lines.map(sheetLine)}
+        totals={totals}
+        chargesTax={chargesTax}
+        showBank
+        einvoice={{ irn: doc.irn, ackNo: doc.ackNo, ackDate: doc.ackDate ? fmtDate(doc.ackDate) : null, ewayBillNo: doc.ewayBillNo }}
         note={doc.note}
         footer={business.invoiceFooter}
         leftSign="Receiver's signature"
-        rightSign={`For ${business.businessName}`}
       />
     </PrintShell>
   );

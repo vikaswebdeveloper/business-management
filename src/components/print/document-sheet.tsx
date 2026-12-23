@@ -183,7 +183,7 @@ export function StatementSheet({
         <thead>
           <tr>
             <th className={`${th} text-left`}>Date</th>
-            <th className={`${th} text-left`}>Particulars</th>
+            <th className={`${th} text-left`}>Particulars (HSN)</th>
             <th className={`${th} text-right`}>Debit</th>
             <th className={`${th} text-right`}>Credit</th>
             <th className={`${th} text-right`}>Balance</th>

@@ -15,6 +15,7 @@ import { saveIncoming } from "@/app/actions";
 import { PageHeader, Panel, Kpi, KpiGrid } from "@/components/layout/page";
 import { DateRangeFilter } from "@/components/layout/date-range-filter";
 import { FilterBar } from "@/components/layout/filter-bar";
+import { locationFilter } from "@/lib/location";
 import { Pagination } from "@/components/layout/pagination";
 import { Loading } from "@/components/layout/loading";
 import { EntryDialog } from "@/components/forms/entry-dialog";
@@ -40,6 +41,7 @@ async function Content({ searchParams }: { searchParams: Promise<Record<string, 
   const user = await requireUser();
   const owner = isOwner(user);
   const where = incomingWhere(sp, range);
+  const locP = locationFilter("SUPPLIER"); // runs alongside the queries below
   const editId = owner && typeof sp.edit === "string" ? Number.parseInt(sp.edit, 10) : NaN;
 
   const [paged, agg, chartRows, suppliers, items, types, places, editRow] = await Promise.all([
@@ -60,6 +62,7 @@ async function Content({ searchParams }: { searchParams: Promise<Record<string, 
     Number.isFinite(editId) ? db.incoming.findUnique({ where: { id: editId }, include: { lines: true } }) : Promise.resolve(null),
   ]);
   const { rows, info } = paged;
+  const locF = await locP;
   const total = info.total;
 
   const chart = monthlyBy(
@@ -81,7 +84,7 @@ async function Content({ searchParams }: { searchParams: Promise<Record<string, 
     <>
       <PageHeader title="Purchases" description="Goods received from suppliers in other states. Every entry adds to stock and to the supplier's khata.">
         <DateRangeFilter from={toISODate(range.from)} to={toISODate(range.to)} today={todayIso} />
-        <EntryDialog title="New purchase entry" triggerLabel="New entry" action={saveIncoming} wide>
+        <EntryDialog title="New purchase entry" triggerLabel="New entry" action={saveIncoming} wide shortcut="purchase">
           <IncomingFields trips={user.business.trips} places={places} today={todayIso} parties={suppliers.filter((c) => c.active)} types={types.filter((t) => t.active)} items={priced(items.filter((i) => i.active), "buy")} />
         </EntryDialog>
       </PageHeader>
@@ -97,6 +100,7 @@ async function Content({ searchParams }: { searchParams: Promise<Record<string, 
           { key: "party", label: "suppliers", options: suppliers.map((c) => ({ value: String(c.id), label: c.name })) },
           { key: "item", label: "items", options: items.map((i) => ({ value: String(i.id), label: i.name })) },
           { key: "type", label: "types", options: types.map((t) => ({ value: String(t.id), label: t.name })) },
+          locF,
         ]}
       />
       <KpiGrid>

@@ -17,6 +17,7 @@ import { buildHref } from "@/lib/url";
 import { PageHeader, Panel, Kpi, KpiGrid, EmptyRow, TableWrap } from "@/components/layout/page";
 import { SectionTabs } from "@/components/layout/section-tabs";
 import { FilterBar } from "@/components/layout/filter-bar";
+import { locationFilter, partyIdsAt } from "@/lib/location";
 import { Pagination } from "@/components/layout/pagination";
 import { Loading } from "@/components/layout/loading";
 import { Segmented } from "@/components/layout/segmented";
@@ -42,10 +43,17 @@ async function Content({ searchParams }: { searchParams: Promise<Record<string, 
   await requireOwner();
   const f = ledgerFilters(sp);
   const isClient = f.type === "CLIENT";
-  const [all, business, states] = await Promise.all([getPartyBalances(f.type), getBusiness(), getOptions("STATE")]);
+  const [all, business, states, locF, atLoc] = await Promise.all([
+    getPartyBalances(f.type),
+    getBusiness(),
+    getOptions("STATE"),
+    locationFilter(f.type),
+    partyIdsAt(f.loc),
+  ]);
   const today = todayDate();
 
   let rows = all.filter((r) => r.active || Math.abs(r.balance) > 0.5);
+  if (atLoc) rows = rows.filter((r) => atLoc.has(r.id));
   if (f.q) rows = rows.filter((r) => [r.name, r.phone, r.city].some((v) => v?.toLowerCase().includes(f.q!)));
   if (f.balance === "due") rows = rows.filter((r) => r.balance > 0.5);
   else if (f.balance === "advance") rows = rows.filter((r) => r.balance < -0.5);
@@ -92,6 +100,7 @@ async function Content({ searchParams }: { searchParams: Promise<Record<string, 
               { value: "settled", label: "Settled" },
             ],
           },
+          locF,
         ]}
       />
       <p className="-mt-2 mb-3 text-xs text-muted-foreground">All-time totals from the first entry, after returns. Not affected by dates.</p>

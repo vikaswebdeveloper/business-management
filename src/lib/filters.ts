@@ -1,6 +1,7 @@
 import type { Prisma } from "@/generated/prisma/client";
 import type { DateRange } from "@/lib/dates";
 import type { SP } from "@/lib/paginate";
+import { locPartyWhere, readLoc } from "@/lib/location-filter";
 
 function s(sp: SP, key: string): string | undefined {
   const v = sp[key];
@@ -16,6 +17,12 @@ function n(sp: SP, key: string): number | undefined {
 
 const has = (v: string) => ({ contains: v, mode: "insensitive" as const });
 
+/** the Location filter (?loc=): a condition on the entry's party */
+function loc(sp: SP): { party: Prisma.PartyWhereInput } | Record<string, never> {
+  const w = locPartyWhere(readLoc(sp.loc));
+  return w ? { party: w } : {};
+}
+
 export const dateFilter = (r: DateRange) => ({ gte: r.from, lte: r.to });
 
 /** bounced cheques never count anywhere */
@@ -29,6 +36,7 @@ export function incomingWhere(sp: SP, r: DateRange): Prisma.IncomingWhereInput {
   return {
     date: dateFilter(r),
     ...(party ? { partyId: party } : {}),
+    ...loc(sp),
     ...(type ? { typeId: type } : {}),
     ...(item ? { lines: { some: { itemId: item } } } : {}),
     ...(q
@@ -57,6 +65,7 @@ export function outgoingWhere(sp: SP, r: DateRange): Prisma.OutgoingWhereInput {
   return {
     date: dateFilter(r),
     ...(party ? { partyId: party } : {}),
+    ...loc(sp),
     ...(type ? { typeId: type } : {}),
     ...(status === "DELIVERED" || status === "PENDING" ? { status } : {}),
     ...(item ? { lines: { some: { itemId: item } } } : {}),
@@ -88,6 +97,7 @@ export function paymentWhere(sp: SP, r: DateRange): Prisma.PaymentWhereInput {
     date: dateFilter(r),
     ...(dir === "IN" || dir === "OUT" ? { direction: dir } : {}),
     ...(party ? { partyId: party } : {}),
+    ...loc(sp),
     ...(mode ? { modeId: mode } : {}),
     ...(term ? { termId: term } : {}),
     ...(cheque === "ANY" ? { chequeNo: { not: null } } : {}),
@@ -139,6 +149,7 @@ export function returnWhere(sp: SP, r: DateRange): Prisma.ReturnDocWhereInput {
     date: dateFilter(r),
     ...(dir === "FROM_CLIENT" || dir === "TO_SUPPLIER" ? { direction: dir } : {}),
     ...(party ? { partyId: party } : {}),
+    ...loc(sp),
     ...(item ? { lines: { some: { itemId: item } } } : {}),
     ...(q
       ? {
@@ -171,6 +182,7 @@ export function ledgerFilters(sp: SP) {
     type: s(sp, "type") === "supplier" ? ("SUPPLIER" as const) : ("CLIENT" as const),
     q: s(sp, "q")?.toLowerCase(),
     balance: s(sp, "balance") as "due" | "advance" | "settled" | undefined,
+    loc: readLoc(sp.loc),
   };
 }
 

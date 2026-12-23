@@ -7,9 +7,9 @@ import { fresh } from "@/lib/request";
 import { getBusiness, num } from "@/lib/queries";
 import { fmtDate } from "@/lib/dates";
 import { PrintShell } from "@/components/print/print-shell";
-import { DocumentSheet } from "@/components/print/document-sheet";
+import { TaxSheet, sheetLine, sheetTotals } from "@/components/print/tax-sheet";
 
-export const metadata: Metadata = { title: "Purchase entry" };
+export const metadata: Metadata = { title: "Purchase bill" };
 
 export default function Page({ params }: PageProps<"/print/incoming/[id]">) {
   return (
@@ -26,34 +26,34 @@ async function Content({ params }: { params: Promise<{ id: string }> }) {
   const n = Number.parseInt(id, 10);
   if (!Number.isFinite(n)) notFound();
   const [doc, business] = await Promise.all([
-    db.incoming.findUnique({ where: { id: n }, include: { party: true, type: true, lines: { include: { item: true } } } }),
+    db.incoming.findUnique({ where: { id: n }, include: { party: true, type: true, lines: { include: { item: true }, orderBy: { id: "asc" } } } }),
     getBusiness(),
   ]);
   if (!doc) notFound();
-  const subtotal = num(doc.amount);
-  const freight = num(doc.freight);
+  const totals = sheetTotals(doc);
+  const chargesTax = totals.cgst + totals.sgst + totals.igst + totals.cess > 0;
   return (
-    <PrintShell toolbarTitle="Purchase entry - print or save as PDF">
-      <DocumentSheet
+    <PrintShell toolbarTitle="Purchase bill - print or save as PDF">
+      <TaxSheet
         business={business}
-        title="Purchase entry"
+        title="Purchase bill"
         meta={[
-          ["Bill no.", doc.billNo ?? `#${doc.id}`],
+          ["Supplier's bill no.", doc.billNo ?? `#${doc.id}`],
           ["Date", fmtDate(doc.date)],
           ["Type", doc.type?.name ?? "-"],
-          ["Vehicle", doc.truckNo ?? "-"],
-          ["Driver", doc.driverName ?? "-"],
-          ["Route", doc.fromPlace || doc.toPlace ? `${doc.fromPlace ?? "?"} to ${doc.toPlace ?? "?"}` : "-"],
+          ...(doc.truckNo ? ([["Vehicle", doc.truckNo]] as [string, string][]) : []),
+          ["Input tax credit", doc.itcEligible ? "Claimed" : "Not claimed"],
         ]}
         partyLabel="Supplier"
         party={doc.party}
-        lines={doc.lines.map((l) => ({ name: l.item.name, unit: l.item.unit, quantity: l.quantity, rate: l.rate, amount: l.amount }))}
-        subtotal={subtotal}
-        freight={freight}
-        total={subtotal + freight}
+        placeOfSupply={doc.placeOfSupply}
+        reverseCharge={doc.reverseCharge}
+        lines={doc.lines.map(sheetLine)}
+        totals={totals}
+        freight={num(doc.freight)}
+        chargesTax={chargesTax}
         note={doc.note}
         leftSign="Received by"
-        rightSign={`For ${business.businessName}`}
       />
     </PrintShell>
   );
