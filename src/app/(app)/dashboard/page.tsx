@@ -117,7 +117,7 @@ async function Content({ searchParams }: { searchParams: Promise<Record<string, 
           <TodayTile tone="sky" icon={<ArrowUpFromLine />} label="Sales today" value={money(t.sales)} />
           <TodayTile tone="violet" icon={<ShoppingBag />} label="Orders today" value={todayStats.deliveries} />
           <TodayTile tone="emerald" icon={<Wallet />} label="Cash in" value={money(t.cashIn)} />
-          <TodayTile tone="indigo" icon={<WalletMinimal />} label="Paid to suppliers" value={money(t.cashOut - t.expenses - t.staff)} />
+          <TodayTile tone="indigo" icon={<WalletMinimal />} label="Paid to suppliers" value={money(t.paidToSuppliers)} />
           <TodayTile wide tone="amber" icon={<Receipt />} label="Expenses" value={money(t.expenses)} />
         </div>
       </section>

@@ -7,8 +7,10 @@ import { Loading } from "@/components/layout/loading";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { fmtDate } from "@/lib/dates";
 import { money } from "@/lib/money";
-import { buildGstr3b, cmp08, dueDates, taxTotal } from "@/lib/gst-math";
+import { buildGstr3b, cmp08, dueDates, sgstLabel, taxTotal } from "@/lib/gst-math";
 import { gstWarnings, loadGst } from "@/lib/gst-reports";
+import { applyItcAdjustments } from "@/lib/gst-itc";
+import { itcAdjustments } from "@/lib/gst-round2";
 import { stateName } from "@/lib/gst";
 import { GstTabs, Period, gstPage, m2, type SP } from "./_parts/common";
 
@@ -24,8 +26,9 @@ export default function Page({ searchParams }: PageProps<"/gst">) {
 
 async function Content({ searchParams }: { searchParams: Promise<SP> }) {
   const { period, ctx, today, composition } = await gstPage(searchParams);
-  const [data, warn] = await Promise.all([loadGst(period), gstWarnings(period, ctx.scheme)]);
-  const r = buildGstr3b(data, ctx.sellerState);
+  const data = await loadGst(period);
+  const warn = await gstWarnings(period, ctx.scheme, data.sales);
+  const r = applyItcAdjustments(buildGstr3b(data, ctx.sellerState), await itcAdjustments(period));
   const output = taxTotal(r.a) + taxTotal(r.b) + taxTotal(r.d);
   const credit = taxTotal(r.itcNet);
   const cash = r.setOff.cash;
@@ -35,7 +38,7 @@ async function Content({ searchParams }: { searchParams: Promise<SP> }) {
   const heads: { key: "i" | "c" | "s" | "cs"; label: string }[] = [
     { key: "i", label: "IGST" },
     { key: "c", label: "CGST" },
-    { key: "s", label: "SGST" },
+    { key: "s", label: sgstLabel(ctx.sellerState) },
     { key: "cs", label: "Cess" },
   ];
 
@@ -124,7 +127,12 @@ async function Content({ searchParams }: { searchParams: Promise<SP> }) {
         </Panel>
       </div>
 
-      {(warn.partiesWithoutGstin.length > 0 || warn.itemsWithoutHsn.length > 0 || warn.salesWithoutInvoiceNo > 0) && (
+      {(warn.partiesWithoutGstin.length > 0 ||
+        warn.invalidGstins.length > 0 ||
+        warn.itemsWithoutHsn.length > 0 ||
+        warn.itemsShortHsn.length > 0 ||
+        warn.salesWithoutInvoiceNo > 0 ||
+        warn.ewayPending.length > 0) && (
         <Panel
           title={
             <span className="inline-flex items-center gap-2">
@@ -152,6 +160,33 @@ async function Content({ searchParams }: { searchParams: Promise<SP> }) {
                 <Link className="text-primary hover:underline" href="/settings?tab=items">
                   Edit products
                 </Link>
+              </li>
+            )}
+            {warn.invalidGstins.length > 0 && (
+              <li data-warn-invalid-gstin>
+                <strong>{warn.invalidGstins.length}</strong> {warn.invalidGstins.length === 1 ? "party has" : "parties have"} a GSTIN that is not valid:{" "}
+                {warn.invalidGstins.slice(0, 8).map((p) => p.name).join(", ")}
+                {warn.invalidGstins.length > 8 ? " and more" : ""}. Check the number on the GST portal.{" "}
+                <Link className="text-primary hover:underline" href="/settings?tab=clients">
+                  Edit clients and suppliers
+                </Link>
+              </li>
+            )}
+            {warn.itemsShortHsn.length > 0 && (
+              <li data-warn-short-hsn>
+                <strong>{warn.itemsShortHsn.length}</strong> {warn.itemsShortHsn.length === 1 ? "product has" : "products have"} an HSN code shorter than the{" "}
+                {warn.hsnDigits} digits needed at your turnover: {warn.itemsShortHsn.slice(0, 8).map((p) => p.name).join(", ")}
+                {warn.itemsShortHsn.length > 8 ? " and more" : ""}.{" "}
+                <Link className="text-primary hover:underline" href="/settings?tab=items">
+                  Edit products
+                </Link>
+              </li>
+            )}
+            {warn.ewayPending.length > 0 && (
+              <li data-warn-eway>
+                <strong>{warn.ewayPending.length}</strong> {warn.ewayPending.length === 1 ? "sale of goods is" : "sales of goods are"} over ₹50,000 with no e-way bill
+                number: {warn.ewayPending.slice(0, 8).map((d) => d.no).join(", ")}
+                {warn.ewayPending.length > 8 ? " and more" : ""}. Generate the e-way bill before the goods move, then add its number to the sale.
               </li>
             )}
             {warn.salesWithoutInvoiceNo > 0 && (

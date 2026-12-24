@@ -1,22 +1,35 @@
 import { AmountField, DateField, Field, TextAreaField, TextField } from "@/components/forms/fields";
+import { GstinSelect } from "@/components/forms/gstin-select";
 import { TripFields } from "@/components/forms/trip-fields";
 import { FancySelect } from "@/components/forms/fancy-select";
 import type { LineInit, LineItemOption } from "@/components/forms/line-items";
 import { Input } from "@/components/ui/input";
 import { ItemGstFields, PartyGstFields, type ItemGstRow, type PartyGstRow } from "@/components/forms/gst-fields";
 import { stateCodeOf } from "@/lib/gst";
+import { AgainstInvoiceFields, type AgainstDoc } from "@/components/forms/against-invoice";
 import { ADJUST_REASONS, STAFF_KINDS, WAGE_TYPES } from "@/lib/constants";
 import { toISODate } from "@/lib/dates";
 import { getBusiness, type Opt, type PartyOpt } from "@/lib/queries";
 import { PartyLines } from "@/components/forms/party-tax";
 import { ExpenseGstFields } from "@/components/forms/expense-gst";
+import { PaymentTaxFields, type PaymentTaxRow } from "@/components/forms/payment-tax";
+import { PurchaseTdsField, SaleTcsField } from "@/components/forms/doc-tds";
 import type { GstScheme } from "@/lib/gst";
+import { gtaModeOf, type GtaMode } from "@/lib/gst-doc";
+import { getCurrentUser } from "@/lib/auth";
 
 /** The business's GST settings as the entry forms need them. */
 async function taxBusiness(): Promise<{ scheme: GstScheme; state: string | null; roundOff: boolean }> {
   const b = await getBusiness();
   const scheme = (["REGULAR", "COMPOSITION", "UNREGISTERED"].includes(b.gstScheme) ? b.gstScheme : "UNREGISTERED") as GstScheme;
   return { scheme, state: b.gstState || null, roundOff: b.roundOff !== "false" };
+}
+
+/** GTA mode for sales of a transport business (its freight items), null for other businesses. */
+async function saleGta(): Promise<GtaMode | null> {
+  const [user, b] = await Promise.all([getCurrentUser(), getBusiness()]);
+  if (user?.business?.type !== "TRANSPORT") return null;
+  return gtaModeOf(b.gtaMode);
 }
 
 const toOpts = (o: Opt[]) => o.map((x) => ({ value: String(x.id), label: x.name }));
@@ -30,8 +43,8 @@ type Dec = string | number | { toString(): string } | null | undefined;
 const s = (v: Dec) => (v === null || v === undefined ? "" : String(v));
 const d = (v: Date | null | undefined) => (v ? toISODate(v) : "");
 
-export function toLineInit(lines: { itemId: number; quantity: Dec; rate: Dec }[]): LineInit[] {
-  return lines.map((l) => ({ itemId: l.itemId, quantity: s(l.quantity), rate: s(l.rate) }));
+export function toLineInit(lines: { itemId: number; quantity: Dec; rate: Dec; discountPct?: Dec }[]): LineInit[] {
+  return lines.map((l) => ({ itemId: l.itemId, quantity: s(l.quantity), rate: s(l.rate), discountPct: s(l.discountPct) }));
 }
 
 // ------------------------------------------------------------------ incoming
@@ -65,13 +78,19 @@ export async function IncomingFields({
     placeOfSupply?: string | null;
     reverseCharge?: boolean;
     itcEligible?: boolean;
-    lines: { itemId: number; quantity: Dec; rate: Dec }[];
+    billOfEntryNo?: string | null;
+    billOfEntryDate?: Date | null;
+    portCode?: string | null;
+    tds?: Dec;
+    tdsRate?: Dec;
+    lines: { itemId: number; quantity: Dec; rate: Dec; discountPct?: Dec }[];
   } | null;
 }) {
   const business = await taxBusiness();
   return (
     <>
       <DateField defaultValue={row ? d(row.date) : today} />
+      <GstinSelect row={row} />
       <Field label="Type" htmlFor="f-typeId">
         <FancySelect name="typeId" options={toOpts(types)} defaultValue={String(row?.typeId ?? types[0]?.id ?? "")} placeholder="Choose type…" />
       </Field>
@@ -88,6 +107,8 @@ export async function IncomingFields({
         defaultPlaceOfSupply={row?.placeOfSupply ?? null}
         defaultReverseCharge={row?.reverseCharge ?? false}
         withReverseCharge
+        withImport
+        importDefaults={row ? { billOfEntryNo: row.billOfEntryNo, billOfEntryDate: d(row.billOfEntryDate), portCode: row.portCode } : undefined}
         items={items}
         initial={row ? toLineInit(row.lines) : undefined}
         withFreight
@@ -102,6 +123,7 @@ export async function IncomingFields({
           <span className="block text-xs text-muted-foreground">Untick for blocked credit (for example goods for personal use)</span>
         </span>
       </label>
+      <PurchaseTdsField row={row} />
       <TextAreaField name="note" label="Note" defaultValue={row?.note} />
     </>
   );
@@ -143,13 +165,17 @@ export async function OutgoingFields({
     irn?: string | null;
     ackNo?: string | null;
     ackDate?: Date | null;
-    lines: { itemId: number; quantity: Dec; rate: Dec }[];
+    lut?: boolean;
+    tcs?: Dec;
+    tcsRate?: Dec;
+    lines: { itemId: number; quantity: Dec; rate: Dec; discountPct?: Dec }[];
   } | null;
 }) {
-  const business = await taxBusiness();
+  const [business, gta] = await Promise.all([taxBusiness(), saleGta()]);
   return (
     <>
       <DateField defaultValue={row ? d(row.date) : today} />
+      <GstinSelect row={row} />
       <Field label="Type" htmlFor="f-typeId">
         <FancySelect name="typeId" options={toOpts(types)} defaultValue={String(row?.typeId ?? types[0]?.id ?? "")} placeholder="Choose type…" />
       </Field>
@@ -163,6 +189,10 @@ export async function OutgoingFields({
         partyPlaceholder="Choose client…"
         defaultPartyId={row ? String(row.partyId) : ""}
         defaultPlaceOfSupply={row?.placeOfSupply ?? null}
+        defaultReverseCharge={row?.reverseCharge ?? false}
+        gta={gta}
+        withLut
+        defaultLut={row?.lut ?? false}
         items={items}
         initial={row ? toLineInit(row.lines) : undefined}
         prefillRate
@@ -187,6 +217,7 @@ export async function OutgoingFields({
         />
       </Field>
       <TextAreaField name="note" label="Note" defaultValue={row?.note} />
+      <SaleTcsField row={row} />
       {business.scheme === "REGULAR" && (
         <details className="group rounded-xl border border-dashed p-3 sm:col-span-2" open={!!(row?.ewayBillNo || row?.irn)} data-eway>
           <summary className="cursor-pointer text-sm font-medium">E-invoice and e-way bill</summary>
@@ -210,12 +241,13 @@ export async function OutgoingFields({
 
 // ------------------------------------------------------------------ payment
 
-export function PaymentFields({
+export async function PaymentFields({
   today,
   direction,
   parties,
   modes,
   terms,
+  invoices,
   row,
 }: {
   today: string;
@@ -223,7 +255,9 @@ export function PaymentFields({
   parties: PartyOpt[];
   modes: Opt[];
   terms: Opt[];
-  row?: {
+  /** the party's invoices, to adjust a saved advance against (edit only) */
+  invoices?: { id: number; label: string }[];
+  row?: ({
     date: Date;
     partyId: number;
     amount: Dec;
@@ -234,9 +268,10 @@ export function PaymentFields({
     chequeDate: Date | null;
     bankName: string | null;
     note: string | null;
-  } | null;
+  } & PaymentTaxRow) | null;
 }) {
   const isIn = direction === "IN";
+  const biz = await taxBusiness();
   return (
     <>
       <input type="hidden" name="direction" value={direction} />
@@ -266,6 +301,7 @@ export function PaymentFields({
         </Field>
         <TextField name="bankName" label="Bank" defaultValue={row?.bankName} />
       </fieldset>
+      <PaymentTaxFields direction={direction} businessState={biz.state} gstRegistered={biz.scheme === "REGULAR"} invoices={invoices} row={row} />
       <TextAreaField name="note" label="Note" defaultValue={row?.note} />
     </>
   );
@@ -300,6 +336,7 @@ export function ExpenseFields({
   return (
     <>
       <DateField defaultValue={row ? d(row.date) : today} />
+      <GstinSelect row={row} />
       <Field label="Category" required htmlFor="f-categoryId">
         <FancySelect name="categoryId" options={toOpts(categories)} defaultValue={row ? String(row.categoryId) : ""} placeholder="Choose category…" required />
       </Field>
@@ -386,6 +423,7 @@ export async function ReturnFields({
   parties,
   items,
   row,
+  against = [],
 }: {
   today: string;
   direction: "FROM_CLIENT" | "TO_SUPPLIER";
@@ -398,8 +436,13 @@ export async function ReturnFields({
     reason: string | null;
     note: string | null;
     placeOfSupply?: string | null;
+    originalOutgoingId?: number | null;
+    originalIncomingId?: number | null;
+    reasonCode?: string | null;
     lines: { itemId: number; quantity: Dec; rate: Dec }[];
   } | null;
+  /** the invoices (client returns) or purchase bills (supplier returns) a note can be against */
+  against?: AgainstDoc[];
 }) {
   const fromClient = direction === "FROM_CLIENT";
   const business = await taxBusiness();
@@ -407,6 +450,7 @@ export async function ReturnFields({
     <>
       <input type="hidden" name="direction" value={direction} />
       <DateField defaultValue={row ? d(row.date) : today} />
+      <GstinSelect row={row} />
       <PartyLines
         side={fromClient ? "sale" : "purchase"}
         business={business}
@@ -420,7 +464,15 @@ export async function ReturnFields({
         initial={row ? toLineInit(row.lines) : undefined}
         prefillRate={fromClient}
       />
-      <TextField name="reference" label={fromClient ? "Against challan no." : "Against bill no."} defaultValue={row?.reference} />
+      <AgainstInvoiceFields
+        name={fromClient ? "originalOutgoingId" : "originalIncomingId"}
+        label={fromClient ? "Against invoice" : "Against purchase bill"}
+        docs={against}
+        defaultValue={fromClient ? row?.originalOutgoingId : row?.originalIncomingId}
+        defaultPartyId={row?.partyId}
+        defaultReason={row?.reasonCode}
+      />
+      <TextField name="reference" label={fromClient ? "Reference (if not linked)" : "Supplier's note or bill no."} defaultValue={row?.reference} />
       <TextField name="reason" label="Reason" defaultValue={row?.reason} placeholder="Damaged, wrong colour…" />
       <TextAreaField name="note" label="Note" defaultValue={row?.note} />
     </>
@@ -475,7 +527,7 @@ export function ItemFields({
   row,
 }: {
   units: Opt[];
-  row?: ({ name: string; unit: string; defaultRate: Dec; purchaseRate: Dec; lowStockLevel: Dec } & ItemGstRow) | null;
+  row?: ({ name: string; unit: string; defaultRate: Dec; purchaseRate: Dec; lowStockLevel: Dec; openingQty?: Dec; openingValue?: Dec } & ItemGstRow) | null;
 }) {
   return (
     <>
@@ -487,6 +539,11 @@ export function ItemFields({
       <AmountField name="purchaseRate" label="Purchase price (₹)" defaultValue={s(row?.purchaseRate)} required={false} />
       <AmountField name="lowStockLevel" label="Low-stock alert at" defaultValue={s(row?.lowStockLevel)} required={false} />
       <ItemGstFields row={row} />
+      <fieldset className="grid gap-3 rounded-xl border border-dashed p-3 sm:col-span-2 sm:grid-cols-2" data-opening-stock>
+        <legend className="px-1 text-xs text-muted-foreground">Opening stock: what you had before the first entry, at cost (not counted as profit)</legend>
+        <AmountField name="openingQty" label="Opening quantity" defaultValue={Number(s(row?.openingQty)) ? s(row?.openingQty) : ""} required={false} />
+        <AmountField name="openingValue" label="Opening value (₹)" defaultValue={Number(s(row?.openingValue)) ? s(row?.openingValue) : ""} required={false} />
+      </fieldset>
     </>
   );
 }

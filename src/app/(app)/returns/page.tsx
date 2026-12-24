@@ -21,6 +21,7 @@ import { Loading } from "@/components/layout/loading";
 import { UnderlineTabs } from "@/components/layout/segmented";
 import { EntryDialog } from "@/components/forms/entry-dialog";
 import { AdjustmentFields, ReturnFields } from "@/components/forms/entity-fields";
+import type { AgainstDoc } from "@/components/forms/against-invoice";
 import { DeleteButton, EditLink, PrintLink } from "@/components/forms/row-actions";
 import { RecordCard, RecordList } from "@/components/layout/record-card";
 import { ItemLines } from "@/components/layout/item-lines";
@@ -66,15 +67,28 @@ async function Content({ searchParams }: { searchParams: Promise<Record<string, 
   );
 }
 
+/** Recent invoices and purchase bills that a credit or debit note can be linked to (cancelled invoices are hidden). */
+async function againstDocs(): Promise<{ sales: AgainstDoc[]; purchases: AgainstDoc[] }> {
+  const take = 1500;
+  const [out, inc] = await Promise.all([
+    db.outgoing.findMany({ orderBy: [{ date: "desc" }, { id: "desc" }], take, select: { id: true, partyId: true, date: true, amount: true, invoiceNo: true, challanNo: true } }),
+    db.incoming.findMany({ orderBy: [{ date: "desc" }, { id: "desc" }], take, select: { id: true, partyId: true, date: true, amount: true, billNo: true } }),
+  ]);
+  return {
+    sales: out.map((o) => ({ id: o.id, partyId: o.partyId, label: `${o.invoiceNo || o.challanNo || `#${o.id}`} · ${fmtDate(o.date)} · ${money(num(o.amount))}` })),
+    purchases: inc.map((i) => ({ id: i.id, partyId: i.partyId, label: `${i.billNo || `#${i.id}`} · ${fmtDate(i.date)} · ${money(num(i.amount))}` })),
+  };
+}
+
 async function ReturnButtons({ today }: { today: string }) {
-  const [clients, suppliers, items] = await Promise.all([getParties("CLIENT"), getParties("SUPPLIER"), getItems()]);
+  const [clients, suppliers, items, against] = await Promise.all([getParties("CLIENT"), getParties("SUPPLIER"), getItems(), againstDocs()]);
   return (
     <>
       <EntryDialog title="Client return" triggerLabel="Client return" action={saveReturn} wide shortcut="return">
-        <ReturnFields today={today} direction="FROM_CLIENT" parties={clients} items={priced(items, "sell")} />
+        <ReturnFields today={today} direction="FROM_CLIENT" parties={clients} items={priced(items, "sell")} against={against.sales} />
       </EntryDialog>
       <EntryDialog title="Supplier return" triggerLabel="Supplier return" triggerVariant="outline" action={saveReturn} wide>
-        <ReturnFields today={today} direction="TO_SUPPLIER" parties={suppliers} items={priced(items, "buy")} />
+        <ReturnFields today={today} direction="TO_SUPPLIER" parties={suppliers} items={priced(items, "buy")} against={against.purchases} />
       </EntryDialog>
     </>
   );
@@ -101,7 +115,7 @@ type TabProps = {
 async function ReturnsTab({ sp, range, owner, editId, todayIso, path }: TabProps) {
   const where = returnWhere(sp, range);
   const locP = locationFilter(); // runs alongside the queries below
-  const [paged, fromClients, toSuppliers, parties, items, editRow] = await Promise.all([
+  const [paged, fromClients, toSuppliers, parties, items, editRow, against] = await Promise.all([
     pagedRows(sp, () => db.returnDoc.count({ where }), (skip, take) =>
       db.returnDoc.findMany({
         where,
@@ -115,6 +129,7 @@ async function ReturnsTab({ sp, range, owner, editId, todayIso, path }: TabProps
     getParties(undefined, { includeInactive: true }),
     getItems({ includeInactive: true }),
     Number.isFinite(editId) ? db.returnDoc.findUnique({ where: { id: editId }, include: { lines: true } }) : Promise.resolve(null),
+    Number.isFinite(editId) ? againstDocs() : Promise.resolve({ sales: [], purchases: [] }),
   ]);
   const { rows, info } = paged;
   const total = info.total;
@@ -131,6 +146,7 @@ async function ReturnsTab({ sp, range, owner, editId, todayIso, path }: TabProps
             parties={parties.filter((p) => p.type === (editRow.direction === "TO_SUPPLIER" ? "SUPPLIER" : "CLIENT") && (p.active || p.id === editRow.partyId))}
             items={priced(items.filter((i) => i.active || editRow.lines.some((l) => l.itemId === i.id)), editRow.direction === "TO_SUPPLIER" ? "buy" : "sell")}
             row={editRow}
+            against={editRow.direction === "TO_SUPPLIER" ? against.purchases : against.sales}
           />
         </EntryDialog>
       )}

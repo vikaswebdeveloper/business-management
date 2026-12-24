@@ -36,6 +36,18 @@ export async function SetupChecklist({ businessId, viewerId }: { businessId: num
           <HideSetupButton />
         </span>
       </div>
+      <p className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1">
+        <Link
+          href="/setup"
+          data-setup-wizard-link
+          className="inline-flex h-8 items-center rounded-lg bg-primary px-3 text-sm font-medium text-primary-foreground hover:bg-primary/90"
+        >
+          Finish setting up
+        </Link>
+        <span className="text-xs text-muted-foreground">
+          {business.gstin ? "Invoice series, bank details, items and parties, step by step." : "GSTIN, invoice series, bank details, items and parties, step by step. Items and parties can be imported from Excel."}
+        </span>
+      </p>
       <ol className="mt-3 grid gap-1">
         {steps.map((s) => (
           <li key={s.label}>

@@ -25,6 +25,8 @@ import { EditLink, ToggleActiveButton } from "@/components/forms/row-actions";
 import { Badge } from "@/components/ui/badge";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { AddOptionForm, BusinessForm } from "./business-form";
+import { ShareLinksToggle } from "@/components/share/share-links-toggle";
+import { SHARE_LINKS_KEY, shareLinksOn } from "@/lib/share-link-server";
 import { cn } from "@/lib/utils";
 
 export const metadata: Metadata = { title: "Settings" };
@@ -75,11 +77,16 @@ async function Content({ searchParams }: { searchParams: Promise<Record<string, 
 }
 
 async function BusinessTab({ trips }: { trips: boolean }) {
-  const b = await getBusiness();
+  const [b, links] = await Promise.all([getBusiness(), db.setting.findFirst({ where: { key: SHARE_LINKS_KEY } })]);
   return (
-    <Panel title="Business details" description="Shown on invoices, challans and statements.">
-      <BusinessForm values={b} trips={trips} />
-    </Panel>
+    <>
+      <Panel title="Business details" description="Shown on invoices, challans and statements.">
+        <BusinessForm values={b} trips={trips} />
+      </Panel>
+      <Panel title="Sharing on WhatsApp" className="mt-5">
+        <ShareLinksToggle on={shareLinksOn(links?.value)} />
+      </Panel>
+    </>
   );
 }
 

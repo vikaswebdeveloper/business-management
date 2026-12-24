@@ -46,7 +46,7 @@ export const GST_RATES = [0, 0.1, 0.25, 1.5, 3, 5, 6, 7.5, 12, 18, 28, 40] as co
 
 /** REGULAR: charges GST. COMPOSITION: issues a bill of supply, no GST on the bill. UNREGISTERED: no GST at all. */
 export type GstScheme = "REGULAR" | "COMPOSITION" | "UNREGISTERED";
-export type PartyGstType = "REGULAR" | "COMPOSITION" | "UNREGISTERED" | "CONSUMER" | "SEZ" | "OVERSEAS";
+export type PartyGstType = "REGULAR" | "COMPOSITION" | "UNREGISTERED" | "CONSUMER" | "SEZ" | "OVERSEAS" | "UIN";
 export type Taxability = "TAXABLE" | "EXEMPT" | "NIL" | "NON_GST";
 
 export const PARTY_GST_TYPES: { value: PartyGstType; label: string }[] = [
@@ -56,6 +56,7 @@ export const PARTY_GST_TYPES: { value: PartyGstType; label: string }[] = [
   { value: "CONSUMER", label: "Consumer" },
   { value: "SEZ", label: "SEZ unit or developer" },
   { value: "OVERSEAS", label: "Overseas (export or import)" },
+  { value: "UIN", label: "UIN holder (embassy, UN body)" },
 ];
 
 export const stateName = (code: string | null | undefined) => (code ? (GST_STATES[code] ?? code) : "");
@@ -92,6 +93,15 @@ export function isValidGstin(v: string | null | undefined): boolean {
   return gstinCheckDigit(g.slice(0, 14)) === g[14];
 }
 
+/**
+ * Unique Identity Number of an embassy, consulate or UN body (15 characters, e.g. 0717UNO00157UNO). They are billed
+ * like registered buyers and claim the tax back as a refund.
+ */
+export function isValidUin(v: string | null | undefined): boolean {
+  const g = normaliseGstin(v);
+  return /^[0-9]{4}[A-Z]{3}[0-9]{5}[A-Z0-9]{3}$/.test(g) && g.slice(0, 2) in GST_STATES;
+}
+
 /** State code from a GSTIN (its first two digits). */
 export const stateFromGstin = (g: string | null | undefined) => (normaliseGstin(g).slice(0, 2) || null);
 
@@ -111,6 +121,10 @@ export type TaxLineInput = {
   /** the rate already includes GST and cess */
   rateIncludesTax?: boolean;
   taxability?: Taxability;
+  /** discount in percent on quantity x rate, taken off before tax (0 to 100) */
+  discountPct?: number;
+  /** fixed cess in rupees per unit, on top of cessRate */
+  cessPerUnit?: number;
 };
 
 export type TaxLine = { taxable: number; cgst: number; sgst: number; igst: number; cess: number; total: number };
@@ -124,6 +138,10 @@ export type BillContext = {
   placeOfSupply: string | null;
   /** round the grand total to whole rupees (default true) */
   roundOff?: boolean;
+  /** export or SEZ supply under a letter of undertaking (LUT) or bond: zero-rated, so no tax, but still inter-state */
+  lut?: boolean;
+  /** reverse charge: the tax is worked out but the buyer pays it to the government, so the bill is for the taxable value */
+  reverseCharge?: boolean;
 };
 
 export type TaxBill = {
@@ -135,6 +153,10 @@ export type TaxBill = {
   cess: number;
   roundOff: number;
   total: number;
+  /** what the party owes on this bill: the total, or under reverse charge only the taxable value (rounded) */
+  payable: number;
+  /** round-off inside payable */
+  payableRoundOff: number;
   /** IGST applies (supply to another state, SEZ or abroad) */
   interState: boolean;
   /** the business charges GST on this bill (REGULAR scheme) */
@@ -146,14 +168,23 @@ export function isInterState(sellerState: string | null, placeOfSupply: string |
   return sellerState !== placeOfSupply;
 }
 
-/** Works out the tax for one line. */
+/** A discount percent kept between 0 and 100. */
+export const clampDiscount = (d: number | null | undefined) => (Number.isFinite(d) ? Math.min(100, Math.max(0, Number(d))) : 0);
+
+/** Quantity x rate less the line discount, before tax. */
+export function discountedAmount(quantity: number, rate: number, discountPct?: number): number {
+  return round2(quantity * rate * (1 - clampDiscount(discountPct) / 100));
+}
+
+/** Works out the tax for one line. With a tax-inclusive rate the discount comes off first, then the tax is taken out. */
 export function taxLine(l: TaxLineInput, interState: boolean, chargesTax: boolean): TaxLine {
-  const gross = round2(l.quantity * l.rate);
+  const gross = discountedAmount(l.quantity, l.rate, l.discountPct);
   const taxed = chargesTax && (l.taxability ?? "TAXABLE") === "TAXABLE";
   const rate = taxed ? l.gstRate : 0;
   const cessRate = taxed ? (l.cessRate ?? 0) : 0;
-  const taxable = l.rateIncludesTax && (rate || cessRate) ? round2(gross / (1 + (rate + cessRate) / 100)) : gross;
-  const cess = round2((taxable * cessRate) / 100);
+  const perUnit = taxed ? round2(l.quantity * (l.cessPerUnit ?? 0)) : 0;
+  const taxable = l.rateIncludesTax && (rate || cessRate || perUnit) ? round2((gross - perUnit) / (1 + (rate + cessRate) / 100)) : gross;
+  const cess = round2((taxable * cessRate) / 100 + perUnit);
   let cgst = 0;
   let sgst = 0;
   let igst = 0;
@@ -166,8 +197,9 @@ export function taxLine(l: TaxLineInput, interState: boolean, chargesTax: boolea
 /** Works out a whole bill: every line, the totals, and the round-off to whole rupees. */
 export function taxBill(lines: TaxLineInput[], ctx: BillContext): TaxBill {
   const chargesTax = ctx.scheme === "REGULAR";
-  const interState = isInterState(ctx.sellerState, ctx.placeOfSupply ?? ctx.sellerState);
-  const out = lines.map((l) => taxLine(l, interState, chargesTax));
+  const interState = ctx.lut ? true : isInterState(ctx.sellerState, ctx.placeOfSupply ?? ctx.sellerState);
+  // under LUT the supply is zero-rated: the lines keep their values but carry no tax
+  const out = lines.map((l) => taxLine(ctx.lut ? { ...l, gstRate: 0, cessRate: 0, cessPerUnit: 0 } : l, interState, chargesTax));
   const sum = (k: keyof TaxLine) => round2(out.reduce((s, l) => s + l[k], 0));
   const taxable = sum("taxable");
   const cgst = sum("cgst");
@@ -176,19 +208,29 @@ export function taxBill(lines: TaxLineInput[], ctx: BillContext): TaxBill {
   const cess = sum("cess");
   const exact = round2(taxable + cgst + sgst + igst + cess);
   const total = ctx.roundOff === false ? exact : Math.round(exact);
-  return { lines: out, taxable, cgst, sgst, igst, cess, roundOff: round2(total - exact), total, interState, chargesTax };
+  const payable = ctx.reverseCharge ? (ctx.roundOff === false ? taxable : Math.round(taxable)) : total;
+  const payableRoundOff = ctx.reverseCharge ? round2(payable - taxable) : round2(total - exact);
+  return { lines: out, taxable, cgst, sgst, igst, cess, roundOff: round2(total - exact), total, payable, payableRoundOff, interState, chargesTax };
 }
 
 /** Indian financial year of a date, e.g. "2026-27" for 23 Dec 2026. */
+// Year in which the Indian financial year of d starts. Entry dates are stored as UTC midnight of the Indian calendar
+// date; shifting by 5:30 keeps those on the same day and turns a moment in time into its Indian date, whatever the
+// server time zone.
+function fyStart(d: Date): number {
+  const ist = new Date(d.getTime() + 330 * 60_000);
+  return ist.getUTCMonth() >= 3 ? ist.getUTCFullYear() : ist.getUTCFullYear() - 1;
+}
+
 export function financialYear(d: Date): string {
-  const y = d.getMonth() >= 3 ? d.getFullYear() : d.getFullYear() - 1;
+  const y = fyStart(d);
   return `${y}-${String((y + 1) % 100).padStart(2, "0")}`;
 }
 
 /** First and last day of the financial year that contains d. */
 export function financialYearRange(d: Date): { from: Date; to: Date } {
-  const y = d.getMonth() >= 3 ? d.getFullYear() : d.getFullYear() - 1;
-  return { from: new Date(y, 3, 1), to: new Date(y + 1, 2, 31) };
+  const y = fyStart(d);
+  return { from: new Date(Date.UTC(y, 3, 1)), to: new Date(Date.UTC(y + 1, 2, 31)) };
 }
 
 /** GST invoice numbers may have at most 16 characters: letters, digits, "/" and "-". */

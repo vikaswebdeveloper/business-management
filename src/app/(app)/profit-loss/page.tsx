@@ -34,8 +34,22 @@ async function Content({ searchParams }: { searchParams: Promise<Record<string, 
     getExpenseByCategory(range, false),
   ]);
   const pct = (n: number) => (s.sales > 0 ? `${((n / s.sales) * 100).toFixed(0)}% of sales` : undefined);
-  const costs = s.freight + s.stockLoss + s.expenses + s.staff;
+  const costs = s.freight + s.indirectCosts;
   const lossText = "text-red-600 dark:text-red-400";
+  // a statement line: label, amount, and how it reads (detail lines are indented and muted)
+  const line = (label: string, value: number, opts: { key?: string; strong?: boolean; detail?: boolean; band?: string; loss?: boolean } = {}) => (
+    <TableRow key={opts.key ?? label} data-pl-row={opts.key} className={opts.band}>
+      <TableCell className={cn(opts.detail && "pl-6 text-muted-foreground", opts.strong && "font-semibold")}>{label}</TableCell>
+      <TableCell className={cn("text-right tabular-nums", opts.strong && "font-semibold", opts.loss && value < 0 && lossText)}>{money(value)}</TableCell>
+    </TableRow>
+  );
+  const heading = (label: string) => (
+    <TableRow key={label} className="hover:bg-transparent">
+      <TableCell colSpan={2} className="pt-4 text-xs font-semibold tracking-wide text-muted-foreground uppercase">
+        {label}
+      </TableCell>
+    </TableRow>
+  );
 
   return (
     <>
@@ -60,60 +74,36 @@ async function Content({ searchParams }: { searchParams: Promise<Record<string, 
           <TableWrap>
             <Table>
               <TableBody>
-                <TableRow>
-                  <TableCell>Sales</TableCell>
-                  <TableCell className="text-right tabular-nums">{money(s.grossSales)}</TableCell>
-                </TableRow>
-                {s.salesReturns !== 0 && (
-                  <TableRow>
-                    <TableCell className="text-muted-foreground">Less: returns from clients</TableCell>
-                    <TableCell className="text-right tabular-nums">{money(s.salesReturns)}</TableCell>
-                  </TableRow>
-                )}
-                <TableRow>
-                  <TableCell className="font-medium">Net sales</TableCell>
-                  <TableCell className="text-right font-medium tabular-nums">{money(s.sales)}</TableCell>
-                </TableRow>
-                <TableRow data-pl-row="cogs">
-                  <TableCell className="text-muted-foreground">Less: cost of goods sold</TableCell>
-                  <TableCell className="text-right tabular-nums">{money(s.cogs)}</TableCell>
-                </TableRow>
-                <TableRow className="bg-muted/40">
-                  <TableCell className="font-semibold">Gross profit</TableCell>
-                  <TableCell className={cn("text-right font-semibold tabular-nums", s.grossProfit < 0 && lossText)}>{money(s.grossProfit)}</TableCell>
-                </TableRow>
-                {s.freight !== 0 && (
-                  <TableRow>
-                    <TableCell className="text-muted-foreground">Less: freight on purchases</TableCell>
-                    <TableCell className="text-right tabular-nums">{money(s.freight)}</TableCell>
-                  </TableRow>
-                )}
-                {s.stockLoss !== 0 && (
-                  <TableRow>
-                    <TableCell className="text-muted-foreground">{s.stockLoss > 0 ? "Less: damaged or missing stock" : "Add: extra stock found"}</TableCell>
-                    <TableCell className="text-right tabular-nums">{money(Math.abs(s.stockLoss))}</TableCell>
-                  </TableRow>
-                )}
-                {cats.map((c) => (
-                  <TableRow key={c.name}>
-                    <TableCell className="text-muted-foreground">Less: {c.name}</TableCell>
-                    <TableCell className="text-right tabular-nums">{money(c.value)}</TableCell>
-                  </TableRow>
-                ))}
-                <TableRow>
-                  <TableCell className="text-muted-foreground">Less: staff salaries / wages</TableCell>
-                  <TableCell className="text-right tabular-nums">{money(s.staff)}</TableCell>
-                </TableRow>
-                <TableRow className="bg-secondary/60">
-                  <TableCell className="font-semibold">Net profit</TableCell>
-                  <TableCell className={cn("text-right font-semibold tabular-nums", s.netProfit < 0 && lossText)}>{money(s.netProfit)}</TableCell>
-                </TableRow>
+                {heading("Trading account")}
+                {line("Sales", s.grossSales)}
+                {s.salesReturns !== 0 && line("Less: returns from clients", s.salesReturns, { detail: true })}
+                {line("Net sales", s.sales, { strong: true })}
+                {line("Opening stock", s.openingStock, { detail: true, key: "opening-stock" })}
+                {line("Add: purchases at cost, less returns to suppliers", s.purchaseCost, { detail: true, key: "purchase-cost" })}
+                {line("Less: closing stock", s.closingStock, { detail: true, key: "closing-stock" })}
+                {s.stockLoss !== 0 && line(s.stockLoss > 0 ? "Less: stock damaged or missing (shown below)" : "Add: extra stock found (shown below)", Math.abs(s.stockLoss), { detail: true })}
+                {line("Cost of goods sold", s.cogs, { key: "cogs" })}
+                {s.freight !== 0 && line("Freight on purchases", s.freight, { key: "freight" })}
+                {s.books.directIncome !== 0 && line("Add: direct income (Books)", s.books.directIncome, { detail: true, key: "books-direct-income" })}
+                {s.books.directExpense !== 0 && line("Less: direct expenses (Books)", s.books.directExpense, { detail: true, key: "books-direct-expense" })}
+                {line("Gross profit", s.grossProfit, { strong: true, band: "bg-muted/40", loss: true })}
+                {heading("Profit and loss account")}
+                {s.stockLoss !== 0 && line(s.stockLoss > 0 ? "Less: damaged or missing stock" : "Add: extra stock found", Math.abs(s.stockLoss), { detail: true, key: "stock-loss" })}
+                {cats.map((c) => line(`Less: ${c.name}`, c.value, { detail: true, key: `cat-${c.name}` }))}
+                {line("Less: staff salaries, wages and bonus", s.staff, { detail: true, key: "staff" })}
+                {s.roundOff !== 0 && line(s.roundOff > 0 ? "Add: round-off on bills" : "Less: round-off on bills", Math.abs(s.roundOff), { detail: true, key: "round-off" })}
+                {s.books.indirectIncome !== 0 && line("Add: other income (Books)", s.books.indirectIncome, { detail: true, key: "books-other-income" })}
+                {s.books.indirectExpense !== 0 && line("Less: other expenses (Books)", s.books.indirectExpense, { detail: true, key: "books-other-expense" })}
+                {s.books.depreciation !== 0 && line("Less: depreciation on fixed assets", s.books.depreciation, { detail: true, key: "books-depreciation" })}
+                {line("Net profit", s.netProfit, { strong: true, band: "bg-secondary/60", key: "net", loss: true })}
               </TableBody>
             </Table>
           </TableWrap>
           <p className="px-2 pt-3 text-xs leading-relaxed text-muted-foreground sm:px-0">
-            Cost of goods sold is what the goods you sold cost to buy, at their average purchase price. Goods you bought but have not sold
-            yet are stock, not a cost: in this period you bought {money(s.purchases)} (after returns to suppliers, with freight).
+            Cost of goods sold is what the goods you sold cost to buy, at their moving average purchase cost, so a month already closed
+            never changes. Goods bought but not sold yet are closing stock ({money(s.closingStock)}), not a cost. GST is left out: what you
+            collect is owed to the government and what you can claim back is not a cost.
+            {s.staffAdvances > 0 && ` Advances to staff this period (${money(s.staffAdvances)}) are money they owe back, so they are not an expense.`}{" "}
             Payments received and made do not change profit; they change balances.
           </p>
         </Panel>

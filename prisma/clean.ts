@@ -16,6 +16,11 @@ async function main() {
   await raw.session.deleteMany({ where: { user: { role: { not: "PLATFORM" } } } });
   await raw.loginAttempt.deleteMany();
   await raw.auditLog.deleteMany();
+  await raw.journal.deleteMany();
+  await raw.ledgerAccount.deleteMany();
+  await raw.gstFiling.deleteMany();
+  await raw.orderLine.deleteMany();
+  await raw.order.deleteMany();
   await raw.stockAdjustment.deleteMany();
   await raw.returnLine.deleteMany();
   await raw.returnDoc.deleteMany();
@@ -28,9 +33,11 @@ async function main() {
   await raw.incoming.deleteMany();
   await raw.staff.deleteMany();
   await raw.party.deleteMany();
+  await raw.itemRate.deleteMany();
   await raw.item.deleteMany();
   await raw.option.deleteMany();
   await raw.setting.deleteMany();
+  await raw.branch.deleteMany();
   await raw.user.deleteMany({ where: { role: { not: "PLATFORM" } } });
   await raw.business.deleteMany();
   await raw.organization.deleteMany();

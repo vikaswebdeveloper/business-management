@@ -80,7 +80,8 @@ export async function getPeriodReport(range: DateRange) {
     db.outgoing.findMany({ where, orderBy: [{ date: "asc" }, { id: "asc" }], take: 300, include: { party: true, lines: { include: { item: true } } } }),
     db.incoming.findMany({ where, orderBy: [{ date: "asc" }, { id: "asc" }], take: 300, include: { party: true, lines: { include: { item: true } } } }),
     getExpenseByCategory(range, false),
-    db.staffPayment.aggregate({ where, _sum: { amount: true }, _count: true }),
+    // advances are money staff owe back, not an expense
+    db.staffPayment.aggregate({ where: { ...where, kind: { not: "ADVANCE" } }, _sum: { amount: true }, _count: true }),
     db.payment.aggregate({ where: { ...where, direction: "IN", chequeStatus: { not: "BOUNCED" } }, _sum: { amount: true }, _count: true }),
     db.payment.aggregate({ where: { ...where, direction: "OUT", chequeStatus: { not: "BOUNCED" } }, _sum: { amount: true }, _count: true }),
   ]);

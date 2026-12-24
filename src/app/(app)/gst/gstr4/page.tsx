@@ -6,7 +6,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { cmp08, makePeriod, partyRegister } from "@/lib/gst-math";
 import { loadGst } from "@/lib/gst-reports";
 import { isValidGstin } from "@/lib/gst";
-import { GstTabs, Num, Period, compositionRate, gstPage, type SP } from "../_parts/common";
+import { GstTabs, Num, Period, compositionRate, gstPage, type SP, sgstName } from "../_parts/common";
 import { RatePicker } from "../_parts/rate-picker";
 
 export const metadata: Metadata = { title: "GSTR-4" };
@@ -45,7 +45,7 @@ async function Content({ searchParams }: { searchParams: Promise<SP> }) {
                 <TableHead>Quarter</TableHead>
                 <TableHead className="text-right">Turnover</TableHead>
                 <TableHead className="text-right">CGST</TableHead>
-                <TableHead className="text-right">SGST</TableHead>
+                <TableHead className="text-right">{sgstName()}</TableHead>
                 <TableHead className="text-right">Reverse charge tax</TableHead>
               </TableRow>
             </TableHeader>

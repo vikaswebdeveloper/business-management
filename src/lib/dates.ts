@@ -2,14 +2,25 @@
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const DAY = 86400000;
+/** India Standard Time is UTC + 5:30 all year (no daylight saving) */
+const IST_OFFSET = 330 * 60000;
+
+/** the same instant, shifted so that its UTC parts read as the wall clock in India */
+function inIndia(d: Date): Date {
+  return new Date(d.getTime() + IST_OFFSET);
+}
 
 export function utc(y: number, m: number, d: number): Date {
   return new Date(Date.UTC(y, m, d));
 }
 
-/** the current calendar date (server local clock) as UTC midnight */
+/**
+ * Today's calendar date in India, as UTC midnight. Works the same whatever time zone the server runs in (Vercel runs
+ * in UTC, so between midnight and 5:30 in the morning the server clock is still on the previous day).
+ */
 export function todayDate(now = new Date()): Date {
-  return utc(now.getFullYear(), now.getMonth(), now.getDate());
+  const d = inIndia(now);
+  return utc(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate());
 }
 
 export function toISODate(d: Date): string {
@@ -45,11 +56,12 @@ export function fmtDate(d: Date | string | null | undefined): string {
   return `${String(x.getUTCDate()).padStart(2, "0")} ${MONTHS[x.getUTCMonth()]} ${x.getUTCFullYear()}`;
 }
 
-/** dd MMM yyyy, HH:mm in local time (for timestamps like the audit log) */
+/** dd MMM yyyy, HH:mm in India time (for timestamps like the audit log) */
 export function fmtDateTime(d: Date): string {
-  const hh = String(d.getHours()).padStart(2, "0");
-  const mm = String(d.getMinutes()).padStart(2, "0");
-  return `${String(d.getDate()).padStart(2, "0")} ${MONTHS[d.getMonth()]} ${d.getFullYear()}, ${hh}:${mm}`;
+  const x = inIndia(d);
+  const hh = String(x.getUTCHours()).padStart(2, "0");
+  const mm = String(x.getUTCMinutes()).padStart(2, "0");
+  return `${String(x.getUTCDate()).padStart(2, "0")} ${MONTHS[x.getUTCMonth()]} ${x.getUTCFullYear()}, ${hh}:${mm}`;
 }
 
 export function monthLabel(d: Date): string {

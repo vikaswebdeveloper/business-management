@@ -54,8 +54,8 @@ async function Content({ searchParams }: { searchParams: Promise<Record<string, 
         take,
         include: { party: true, mode: true, term: true, createdBy: true },
       })),
-    db.payment.aggregate({ where: { AND: [where, notBounced, { direction: "IN" }] }, _sum: { amount: true } }),
-    db.payment.aggregate({ where: { AND: [where, notBounced, { direction: "OUT" }] }, _sum: { amount: true } }),
+    db.payment.aggregate({ where: { AND: [where, notBounced, { direction: "IN" }] }, _sum: { amount: true, tds: true } }),
+    db.payment.aggregate({ where: { AND: [where, notBounced, { direction: "OUT" }] }, _sum: { amount: true, tds: true } }),
     db.payment.findMany({ where: { AND: [where, notBounced] }, select: { date: true, amount: true, direction: true } }),
     getPendingCheques(),
     getParties(undefined, { includeInactive: true }),
@@ -66,6 +66,18 @@ async function Content({ searchParams }: { searchParams: Promise<Record<string, 
     Number.isFinite(editId) ? db.payment.findUnique({ where: { id: editId } }) : Promise.resolve(null),
   ]);
   const { rows, info } = paged;
+  // a saved advance received can be adjusted against one of the client's invoices
+  const editInvoices =
+    editRow && editRow.direction === "IN" && editRow.advance
+      ? (
+          await db.outgoing.findMany({
+            where: { partyId: editRow.partyId, date: { gte: editRow.date } },
+            orderBy: [{ date: "asc" }, { id: "asc" }],
+            take: 200,
+            select: { id: true, date: true, invoiceNo: true, challanNo: true, amount: true },
+          })
+        ).map((o) => ({ id: o.id, label: `${o.invoiceNo || o.challanNo || `#${o.id}`} - ${fmtDate(o.date)} - ${money(o.amount)}` }))
+      : undefined;
   const locF = await locP;
   const total = info.total;
 
@@ -81,6 +93,9 @@ async function Content({ searchParams }: { searchParams: Promise<Record<string, 
 
   const received = num(inAgg._sum.amount);
   const paid = num(outAgg._sum.amount);
+  // TDS is not cash: clients deducted it (claim it from the income tax department), or we did (deposit it)
+  const tdsIn = num(inAgg._sum.tds);
+  const tdsOut = num(outAgg._sum.tds);
   const net = received - paid;
   const todayIso = toISODate(today);
   const path = "/payments";
@@ -108,6 +123,7 @@ async function Content({ searchParams }: { searchParams: Promise<Record<string, 
             parties={(editRow.direction === "OUT" ? suppliers : clients).filter((p) => p.active || p.id === editRow.partyId)}
             modes={activeModes}
             terms={activeTerms}
+            invoices={editInvoices}
             row={editRow}
           />
         </EntryDialog>
@@ -141,8 +157,8 @@ async function Content({ searchParams }: { searchParams: Promise<Record<string, 
         ]}
       />
       <KpiGrid>
-        <Kpi label="Received from clients" value={money(received)} icon={<ArrowDownLeft />} accent="sky" />
-        <Kpi label="Paid to suppliers" value={money(paid)} icon={<ArrowUpRight />} accent="indigo" />
+        <Kpi label="Received from clients" value={money(received)} sub={tdsIn ? `TDS receivable ${money(tdsIn)}` : undefined} icon={<ArrowDownLeft />} accent="sky" />
+        <Kpi label="Paid to suppliers" value={money(paid)} sub={tdsOut ? `TDS payable ${money(tdsOut)}` : undefined} icon={<ArrowUpRight />} accent="indigo" />
         <Kpi label="Net cash flow" value={money(net)} icon={<Scale />} accent={net >= 0 ? "green" : "red"} tone={net < 0 ? "bad" : undefined} />
         <Kpi
           label="Cheques not cleared"
@@ -190,6 +206,11 @@ async function Content({ searchParams }: { searchParams: Promise<Record<string, 
             details={[
               { label: "Terms", value: r.term?.name },
               { label: "Reference / UTR", value: r.reference },
+              { label: "TDS", value: num(r.tds) ? `${money(r.tds)}${r.tdsSection ? ` (${r.tdsSection})` : ""}` : null },
+              {
+                label: "Advance GST",
+                value: r.advance ? `${num(r.advanceGstRate)}% on ${money(r.advanceTaxable)}${r.adjustedOutgoingId ? " - adjusted" : " - not adjusted yet"}` : null,
+              },
               { label: "Cheque no.", value: r.chequeNo },
               { label: "Bank", value: r.bankName },
               { label: "Cheque date", value: r.chequeDate ? fmtDate(r.chequeDate) : null },

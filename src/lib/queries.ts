@@ -11,9 +11,12 @@ import {
   todayDate,
   type DateRange,
 } from "@/lib/dates";
-import { ageBills, averageCosts, costOfSales, expenseCost, foldToOther, type AgeBuckets } from "@/lib/report-math";
+import { ageBills, costWithoutTax, expenseCost, foldToOther, netRoundOff, stockFigures, valueStock, type AgeBuckets, type StockEvent } from "@/lib/report-math";
 import { DEFAULT_WHATSAPP_TEMPLATE } from "@/lib/whatsapp";
 import { BUSINESS_KEYS } from "@/lib/constants";
+import { IMAGE_KEYS } from "@/lib/print-options";
+import { booksPnl, booksPnlFor } from "@/lib/books";
+import type { BooksPnl } from "@/lib/books-math";
 
 export function num(v: unknown): number {
   if (v === null || v === undefined) return 0;
@@ -28,8 +31,13 @@ const dr = (r: DateRange) => ({ gte: r.from, lte: r.to });
 export type Business = Record<(typeof BUSINESS_KEYS)[number], string>;
 
 /** The business details and GST settings, fetched once per request. */
-export const getBusiness = cache(async (): Promise<Business> => {
-  const rows = await db.setting.findMany();
+export const getBusiness = cache(async (): Promise<Business> =>
+  // the logo and signature images are large: only the print pages load them (src/lib/print-assets.ts)
+  businessFromSettings(await db.setting.findMany({ where: { key: { notIn: [...IMAGE_KEYS] } } })),
+);
+
+/** The business settings with their defaults, from its setting rows (also used where there is no login). */
+export function businessFromSettings(rows: { key: string; value: string }[]): Business {
   const m = new Map(rows.map((r) => [r.key, r.value]));
   const gstin = (m.get("gstin") ?? "").trim().toUpperCase();
   return {
@@ -47,13 +55,21 @@ export const getBusiness = cache(async (): Promise<Business> => {
     invoicePrefix: m.get("invoicePrefix") || "INV",
     roundOff: m.get("roundOff") || "true",
     eInvoice: m.get("eInvoice") || "false",
+    lutNumber: m.get("lutNumber") ?? "",
+    lutValidUpto: m.get("lutValidUpto") ?? "",
+    gtaMode: m.get("gtaMode") || "RCM",
     bankName: m.get("bankName") ?? "",
     bankAccount: m.get("bankAccount") ?? "",
     bankIfsc: m.get("bankIfsc") ?? "",
     invoiceFooter: m.get("invoiceFooter") ?? "",
     whatsappTemplate: m.get("whatsappTemplate") || DEFAULT_WHATSAPP_TEMPLATE,
+    invoiceTerms: m.get("invoiceTerms") ?? "",
+    signatoryName: m.get("signatoryName") ?? "",
+    printPaper: m.get("printPaper") || "a4",
+    upiId: m.get("upiId") ?? "",
+    upiName: m.get("upiName") ?? "",
   };
-});
+}
 
 // ------------------------------------------------------------------ lookups
 
@@ -89,6 +105,8 @@ export type ItemOpt = {
   cessRate: number;
   taxability: string;
   rateIncludesTax: boolean;
+  cessPerUnit: number;
+  isService: boolean;
 };
 
 /** line-item options priced for purchases (supplier returns and incoming) or sales */
@@ -114,6 +132,8 @@ export async function getItems(opts?: { includeInactive?: boolean; keepIds?: num
     cessRate: num(r.cessRate),
     taxability: r.taxability,
     rateIncludesTax: r.rateIncludesTax,
+    cessPerUnit: num(r.cessPerUnit),
+    isService: r.isService,
   }));
 }
 
@@ -149,60 +169,99 @@ export type Summary = {
   salesReturns: number;
   /** net sales: gross sales less client returns */
   sales: number;
-  /** goods bought from suppliers, before returns (not a cost by itself: unsold goods are still stock) */
+  /** goods bought from suppliers at their taxable value, before returns (not a cost by itself: unsold goods are stock) */
   grossPurchases: number;
   purchaseReturns: number;
+  /** freight paid on purchases: a direct cost of buying, in the trading account */
   freight: number;
   /** net purchases including freight, for information */
   purchases: number;
-  /** what the goods that were sold cost to buy, at average purchase cost */
+  /** trading account: stock at the start, purchases at cost (less returns), stock at the end */
+  openingStock: number;
+  purchaseCost: number;
+  closingStock: number;
+  /** what the goods that were sold cost to buy, at moving average cost */
   cogs: number;
   /** cost of damaged or missing stock, less extra stock found (negative = gain) */
   stockLoss: number;
-  /** net sales less cost of goods sold */
+  /** net sales less cost of goods sold and freight inward */
   grossProfit: number;
   expenses: number;
+  /** salaries, wages and bonuses (advances are money staff owe back, not a cost) */
   staff: number;
-  /** gross profit less freight, stock loss, expenses and staff */
+  /** advances paid to staff in the period: a receivable, not an expense */
+  staffAdvances: number;
+  /** bills rounded to whole rupees: income when positive, expense when negative */
+  roundOff: number;
+  /** everything below gross profit: stock loss, expenses and staff, less round-off income */
+  indirectCosts: number;
+  /** gross profit less indirect costs */
   netProfit: number;
   cashIn: number;
+  /** payments to suppliers (not counting expenses and staff) */
+  paidToSuppliers: number;
+  /** all money paid out: suppliers, expenses (whole bill) and staff (advances too) */
   cashOut: number;
+  /** from Books: other income, other expenses and depreciation (direct items are in gross profit) */
+  books: BooksPnl;
 };
 
-/** Average purchase cost of every item from all purchases up to `asOf`. Fetched once per request and date. */
-function itemCosts(asOf: Date): Promise<Map<number, number>> {
-  return itemCostsOn(asOf.toISOString());
-}
-
-const itemCostsOn = cache(async (iso: string): Promise<Map<number, number>> => {
-  const asOf = new Date(iso);
-  const [items, bought, blocked] = await Promise.all([
-    db.item.findMany({ select: { id: true, purchaseRate: true } }),
-    db.incomingLine.groupBy({ by: ["itemId"], where: { incoming: { date: { lte: asOf } } }, _sum: { quantity: true, amount: true } }),
-    // GST on purchases whose input tax credit cannot be claimed is part of what the goods cost
-    db.incomingLine.groupBy({
-      by: ["itemId"],
-      where: { incoming: { date: { lte: asOf }, itcEligible: false } },
-      _sum: { cgst: true, sgst: true, igst: true, cess: true },
-    }),
-  ]);
-  const extra = new Map(blocked.map((x) => [x.itemId, num(x._sum.cgst) + num(x._sum.sgst) + num(x._sum.igst) + num(x._sum.cess)]));
-  return averageCosts(
-    items.map((i) => ({ itemId: i.id, fallback: num(i.purchaseRate) })),
-    bought.map((x) => ({ itemId: x.itemId, qty: num(x._sum.quantity), amount: num(x._sum.amount) + (extra.get(x.itemId) ?? 0) })),
-  );
+/** Ids of cancelled invoices: credit notes against them, and the goods returned on them, count nowhere. */
+const cancelledInvoiceIds = cache(async (): Promise<number[]> => {
+  const rows = await db.outgoing.findMany({ where: { cancelled: true }, select: { id: true } });
+  return rows.map((r) => r.id);
 });
 
-/** Quantities that moved in a period, per item, for the cost of goods sold. */
-async function periodMoves(r: DateRange) {
-  const [sold, back, adj] = await Promise.all([
-    db.outgoingLine.groupBy({ by: ["itemId"], where: { outgoing: { date: dr(r) } }, _sum: { quantity: true } }),
-    db.returnLine.groupBy({ by: ["itemId"], where: { returnDoc: { date: dr(r), direction: "FROM_CLIENT" } }, _sum: { quantity: true } }),
-    db.stockAdjustment.groupBy({ by: ["itemId"], where: { date: dr(r) }, _sum: { quantity: true } }),
-  ]);
-  const q = (rows: { itemId: number; _sum: { quantity: unknown } }[]) => rows.map((x) => ({ itemId: x.itemId, qty: num(x._sum.quantity) }));
-  return { sold: q(sold), returnedByClients: q(back), adjusted: q(adj) };
+/** returns that do not belong to a cancelled invoice */
+function liveNotes(cancelled: number[]) {
+  return cancelled.length ? { OR: [{ originalOutgoingId: null }, { originalOutgoingId: { notIn: cancelled } }] } : {};
 }
+
+/**
+ * Every item and every stock movement, valued at moving average cost. Fetched once per request and shared by the
+ * summary, the monthly figures and the stock list, so they always agree.
+ */
+const stockLedger = cache(async () => {
+  const cancelled = await cancelledInvoiceIds();
+  const [items, bought, sold, returned, adjusted] = await Promise.all([
+    db.item.findMany({ orderBy: { name: "asc" } }),
+    db.incomingLine.findMany({
+      select: { id: true, itemId: true, quantity: true, amount: true, cgst: true, sgst: true, igst: true, cess: true, incoming: { select: { date: true, itcEligible: true } } },
+    }),
+    db.outgoingLine.findMany({ select: { id: true, itemId: true, quantity: true, outgoing: { select: { date: true } } } }),
+    db.returnLine.findMany({
+      where: { returnDoc: liveNotes(cancelled) },
+      select: { id: true, itemId: true, quantity: true, amount: true, returnDoc: { select: { date: true, direction: true } } },
+    }),
+    db.stockAdjustment.findMany({ select: { id: true, itemId: true, quantity: true, date: true } }),
+  ]);
+  const events: StockEvent[] = [];
+  // GST on purchases whose input tax credit cannot be claimed is part of what the goods cost
+  for (const l of bought) {
+    const tax = l.incoming.itcEligible ? 0 : num(l.cgst) + num(l.sgst) + num(l.igst) + num(l.cess);
+    events.push({ kind: "PURCHASE", itemId: l.itemId, date: l.incoming.date, qty: num(l.quantity), value: num(l.amount) + tax, seq: l.id });
+  }
+  for (const l of sold) events.push({ kind: "SALE", itemId: l.itemId, date: l.outgoing.date, qty: num(l.quantity), seq: l.id });
+  for (const l of returned) {
+    if (l.returnDoc.direction === "FROM_CLIENT") events.push({ kind: "CLIENT_RETURN", itemId: l.itemId, date: l.returnDoc.date, qty: num(l.quantity), seq: l.id });
+    else events.push({ kind: "PURCHASE_RETURN", itemId: l.itemId, date: l.returnDoc.date, qty: num(l.quantity), value: num(l.amount), seq: l.id });
+  }
+  for (const a of adjusted) events.push({ kind: "ADJUST", itemId: a.itemId, date: a.date, qty: num(a.quantity), seq: a.id });
+  const valuation = valueStock(
+    items.map((i) => ({
+      itemId: i.id,
+      openingQty: num(i.openingQty),
+      openingValue: num(i.openingValue),
+      fallback: costWithoutTax({ purchaseRate: num(i.purchaseRate), gstRate: num(i.gstRate), cessRate: num(i.cessRate), rateIncludesTax: i.rateIncludesTax, taxability: i.taxability }),
+      isService: i.isService,
+    })),
+    events,
+  );
+  return { items, events, valuation };
+});
+
+/** The stock valuation behind the P&L and the stock page (for reports that must agree with them). */
+export const getStockLedger = stockLedger;
 
 /**
  * Expenses as a cost and as cash. With input tax credit the GST on the bill is claimed back, so only the taxable
@@ -218,31 +277,44 @@ function expenseTotals(groups: { itcEligible: boolean; _sum: { amount: unknown; 
   return { cost, cash };
 }
 
+const r2 = (v: number) => Math.round(v * 100) / 100 + 0;
+
 export async function getSummary(r: DateRange): Promise<Summary> {
   const where = { date: dr(r) };
-  const [out, inc, rets, exp, staff, pays, cost, moves] = await Promise.all([
+  const cancelled = await cancelledInvoiceIds();
+  const [out, inc, rets, exp, staff, pays, ledger, books] = await Promise.all([
     // sales, purchases and returns count their taxable value: GST collected is owed to the government, not income
-    db.outgoing.aggregate({ where, _sum: { taxable: true } }),
-    db.incoming.aggregate({ where, _sum: { taxable: true, freight: true } }),
-    db.returnDoc.groupBy({ by: ["direction"], where, _sum: { taxable: true } }),
+    db.outgoing.aggregate({ where, _sum: { taxable: true, roundOff: true } }),
+    db.incoming.aggregate({ where, _sum: { taxable: true, freight: true, roundOff: true } }),
+    db.returnDoc.groupBy({ by: ["direction"], where: { ...where, ...liveNotes(cancelled) }, _sum: { taxable: true, roundOff: true } }),
     db.expense.groupBy({ by: ["itcEligible"], where, _sum: { amount: true, taxable: true } }),
-    db.staffPayment.aggregate({ where, _sum: { amount: true } }),
+    db.staffPayment.groupBy({ by: ["kind"], where, _sum: { amount: true } }),
     db.payment.groupBy({ by: ["direction"], where: { ...where, ...notBounced }, _sum: { amount: true } }),
-    itemCosts(r.to),
-    periodMoves(r),
+    stockLedger(),
+    booksPnl(r),
   ]);
   const byDir = (rows: { direction: string; _sum: { amount: unknown } }[], d: string) => num(rows.find((x) => x.direction === d)?._sum.amount);
-  const retDir = (d: string) => num(rets.find((x) => x.direction === d)?._sum.taxable);
+  const ret = (d: string) => rets.find((x) => x.direction === d)?._sum;
   const grossSales = num(out._sum.taxable);
-  const salesReturns = retDir("FROM_CLIENT");
+  const salesReturns = num(ret("FROM_CLIENT")?.taxable);
   const sales = grossSales - salesReturns;
   const grossPurchases = num(inc._sum.taxable);
-  const purchaseReturns = retDir("TO_SUPPLIER");
+  const purchaseReturns = num(ret("TO_SUPPLIER")?.taxable);
   const freight = num(inc._sum.freight);
   const { cost: expenses, cash: expensesPaid } = expenseTotals(exp);
-  const staffTotal = num(staff._sum.amount);
-  const { cogs, stockLoss } = costOfSales(cost, moves);
-  const grossProfit = sales - cogs;
+  const staffAll = staff.reduce((s, g) => s + num(g._sum.amount), 0);
+  const staffAdvances = num(staff.find((g) => g.kind === "ADVANCE")?._sum.amount);
+  const staffCost = staffAll - staffAdvances;
+  const roundOff = netRoundOff({
+    sales: num(out._sum.roundOff),
+    purchases: num(inc._sum.roundOff),
+    clientNotes: num(ret("FROM_CLIENT")?.roundOff),
+    supplierNotes: num(ret("TO_SUPPLIER")?.roundOff),
+  });
+  const st = stockFigures(ledger.valuation, r);
+  const grossProfit = sales - st.cogs - freight + books.directIncome - books.directExpense;
+  const indirectCosts = st.stockLoss + expenses + staffCost - roundOff;
+  const booksIndirect = books.indirectIncome - books.indirectExpense - books.depreciation;
   return {
     grossSales,
     salesReturns,
@@ -251,14 +323,22 @@ export async function getSummary(r: DateRange): Promise<Summary> {
     purchaseReturns,
     freight,
     purchases: grossPurchases + freight - purchaseReturns,
-    cogs,
-    stockLoss,
-    grossProfit,
+    openingStock: st.openingStock,
+    purchaseCost: st.purchases,
+    closingStock: st.closingStock,
+    cogs: st.cogs,
+    stockLoss: st.stockLoss,
+    grossProfit: r2(grossProfit),
     expenses,
-    staff: staffTotal,
-    netProfit: grossProfit - freight - stockLoss - expenses - staffTotal,
+    staff: staffCost,
+    staffAdvances,
+    roundOff,
+    indirectCosts: r2(indirectCosts),
+    netProfit: r2(grossProfit - indirectCosts + booksIndirect),
+    books,
     cashIn: byDir(pays, "IN"),
-    cashOut: byDir(pays, "OUT") + expensesPaid + staffTotal,
+    paidToSuppliers: byDir(pays, "OUT"),
+    cashOut: byDir(pays, "OUT") + expensesPaid + staffAll,
   };
 }
 
@@ -267,51 +347,66 @@ export type MonthRow = { month: string; sales: number; purchases: number; cogs: 
 
 export async function getMonthly(r: DateRange): Promise<MonthRow[]> {
   const where = { date: dr(r) };
-  const [out, inc, ret, exp, staff, soldLines, backLines, adj, cost] = await Promise.all([
-    db.outgoing.findMany({ where, select: { date: true, taxable: true } }),
-    db.incoming.findMany({ where, select: { date: true, taxable: true, freight: true } }),
-    db.returnDoc.findMany({ where, select: { date: true, taxable: true, direction: true } }),
+  const cancelled = await cancelledInvoiceIds();
+  const [out, inc, ret, exp, staff, ledger] = await Promise.all([
+    db.outgoing.findMany({ where, select: { date: true, taxable: true, roundOff: true } }),
+    db.incoming.findMany({ where, select: { date: true, taxable: true, freight: true, roundOff: true } }),
+    db.returnDoc.findMany({ where: { ...where, ...liveNotes(cancelled) }, select: { date: true, taxable: true, roundOff: true, direction: true } }),
     db.expense.findMany({ where, select: { date: true, amount: true, taxable: true, itcEligible: true } }),
-    db.staffPayment.findMany({ where, select: { date: true, amount: true } }),
-    db.outgoingLine.findMany({ where: { outgoing: where }, select: { itemId: true, quantity: true, outgoing: { select: { date: true } } } }),
-    db.returnLine.findMany({ where: { returnDoc: { ...where, direction: "FROM_CLIENT" } }, select: { itemId: true, quantity: true, returnDoc: { select: { date: true } } } }),
-    db.stockAdjustment.findMany({ where, select: { date: true, itemId: true, quantity: true } }),
-    itemCosts(r.to),
+    // advances are money staff owe back, not a cost
+    db.staffPayment.findMany({ where: { ...where, kind: { not: "ADVANCE" } }, select: { date: true, amount: true } }),
+    stockLedger(),
   ]);
   const months = monthsBetween(r.from, r.to);
   const idx = new Map(months.map((m, i) => [m.getTime(), i]));
   const rows = months.map((m) => ({ month: monthLabel(m), sales: 0, purchases: 0, cogs: 0, expenses: 0, profit: 0 }));
-  const at = (d: Date) => idx.get(startOfMonth(d).getTime());
   const add = (d: Date, fn: (row: MonthRow) => void) => {
-    const i = at(d);
+    const i = idx.get(startOfMonth(d).getTime());
     if (i !== undefined) fn(rows[i]);
   };
-  const unit = (id: number) => cost.get(id) ?? 0;
-  for (const o of out) add(o.date, (x) => (x.sales += num(o.taxable)));
+  for (const o of out) {
+    add(o.date, (x) => {
+      x.sales += num(o.taxable);
+      x.expenses -= num(o.roundOff); // round-off on sales is income
+    });
+  }
   for (const o of inc) {
     add(o.date, (x) => {
       x.purchases += num(o.taxable) + num(o.freight);
-      x.expenses += num(o.freight); // freight is a cost of buying, counted when it is paid for
+      x.expenses += num(o.freight) + num(o.roundOff);
     });
   }
   for (const o of ret) {
     add(o.date, (x) => {
-      if (o.direction === "FROM_CLIENT") x.sales -= num(o.taxable);
-      else x.purchases -= num(o.taxable);
+      if (o.direction === "FROM_CLIENT") {
+        x.sales -= num(o.taxable);
+        x.expenses += num(o.roundOff);
+      } else {
+        x.purchases -= num(o.taxable);
+        x.expenses -= num(o.roundOff);
+      }
     });
   }
-  for (const l of soldLines) add(l.outgoing.date, (x) => (x.cogs += num(l.quantity) * unit(l.itemId)));
-  for (const l of backLines) add(l.returnDoc.date, (x) => (x.cogs -= num(l.quantity) * unit(l.itemId)));
-  for (const a of adj) add(a.date, (x) => (x.expenses -= num(a.quantity) * unit(a.itemId))); // damage and shortage are losses
+  // the same valuation as the summary, so the months add up to the period
+  const from = r.from.getTime();
+  const to = r.to.getTime();
+  for (const e of ledger.valuation.valued) {
+    const t = e.date.getTime();
+    if (t < from || t > to) continue;
+    if (e.kind === "SALE" || e.kind === "CLIENT_RETURN") add(e.date, (x) => (x.cogs -= e.delta));
+    else if (e.kind === "ADJUST") add(e.date, (x) => (x.expenses -= e.delta)); // damage and shortage are losses
+  }
   for (const o of exp) add(o.date, (x) => (x.expenses += expenseCost(o)));
   for (const o of staff) add(o.date, (x) => (x.expenses += num(o.amount)));
-  const paise = (v: number) => Math.round(v * 100) / 100;
+  // other income, other expenses and depreciation from Books, month by month
+  const books = await booksPnlFor(months.map((m) => ({ from: new Date(Math.max(m.getTime(), from)), to: new Date(Math.min(addDays(startOfMonth(addDays(m, 32)), -1).getTime(), to)) })));
+  books.forEach((b, i) => (rows[i].expenses -= b.net));
   for (const row of rows) {
-    row.sales = paise(row.sales);
-    row.purchases = paise(row.purchases);
-    row.cogs = paise(row.cogs);
-    row.expenses = paise(row.expenses);
-    row.profit = paise(row.sales - row.cogs - row.expenses);
+    row.sales = r2(row.sales);
+    row.purchases = r2(row.purchases);
+    row.cogs = r2(row.cogs);
+    row.expenses = r2(row.expenses);
+    row.profit = r2(row.sales - row.cogs - row.expenses);
   }
   return rows;
 }
@@ -337,7 +432,7 @@ export async function getExpenseByCategory(r: DateRange, includeStaff: boolean):
   const [groups, cats, staff, order] = await Promise.all([
     db.expense.groupBy({ by: ["categoryId", "itcEligible"], where: { date: dr(r) }, _sum: { amount: true, taxable: true } }),
     allOptions("EXPENSE_CATEGORY"),
-    includeStaff ? db.staffPayment.aggregate({ where: { date: dr(r) }, _sum: { amount: true } }) : Promise.resolve(null),
+    includeStaff ? db.staffPayment.aggregate({ where: { date: dr(r), kind: { not: "ADVANCE" } }, _sum: { amount: true } }) : Promise.resolve(null),
     getCategoryOrder(),
   ]);
   const names = new Map(cats.map((c) => [c.id, c.name]));
@@ -360,54 +455,57 @@ export type StockRow = {
   id: number;
   name: string;
   unit: string;
+  /** stock before the first entry */
+  opening: number;
   totalIn: number;
   totalOut: number;
   adjust: number;
   balance: number;
+  /** moving average cost per unit */
   avgRate: number;
   value: number;
   lowStockLevel: number;
   isLow: boolean;
   active: boolean;
+  /** services have no stock */
+  isService: boolean;
 };
 
-/** Stock of every item. Fetched once per request (the dashboard and its attention panel share it). */
+/** Stock of every item, valued like the profit and loss. Fetched once per request. */
 export const getStock = cache(async (): Promise<StockRow[]> => {
-  const [items, inc, out, retIn, retOut, adj] = await Promise.all([
-    db.item.findMany({ orderBy: { name: "asc" } }),
-    db.incomingLine.groupBy({ by: ["itemId"], _sum: { quantity: true, amount: true } }),
-    db.outgoingLine.groupBy({ by: ["itemId"], _sum: { quantity: true } }),
-    db.returnLine.groupBy({ by: ["itemId"], where: { returnDoc: { direction: "FROM_CLIENT" } }, _sum: { quantity: true } }),
-    db.returnLine.groupBy({ by: ["itemId"], where: { returnDoc: { direction: "TO_SUPPLIER" } }, _sum: { quantity: true } }),
-    db.stockAdjustment.groupBy({ by: ["itemId"], _sum: { quantity: true } }),
-  ]);
-  const mi = new Map(inc.map((x) => [x.itemId, x._sum]));
-  const mo = new Map(out.map((x) => [x.itemId, num(x._sum.quantity)]));
-  const mri = new Map(retIn.map((x) => [x.itemId, num(x._sum.quantity)]));
-  const mro = new Map(retOut.map((x) => [x.itemId, num(x._sum.quantity)]));
-  const ma = new Map(adj.map((x) => [x.itemId, num(x._sum.quantity)]));
+  const { items, events, valuation } = await stockLedger();
+  const qty = new Map<number, { totalIn: number; totalOut: number; adjust: number }>();
+  for (const e of events) {
+    const q = qty.get(e.itemId) ?? { totalIn: 0, totalOut: 0, adjust: 0 };
+    if (e.kind === "PURCHASE") q.totalIn += e.qty;
+    else if (e.kind === "SALE") q.totalOut += e.qty;
+    else if (e.kind === "PURCHASE_RETURN") q.adjust -= e.qty;
+    else q.adjust += e.qty; // client returns and signed adjustments
+    qty.set(e.itemId, q);
+  }
   return items.map((it) => {
-    const i = mi.get(it.id);
-    const totalIn = num(i?.quantity);
-    const totalOut = mo.get(it.id) ?? 0;
-    const adjust = (mri.get(it.id) ?? 0) - (mro.get(it.id) ?? 0) + (ma.get(it.id) ?? 0);
-    const balance = totalIn - totalOut + adjust;
-    // average purchase cost; an item never bought is valued at its purchase price, never at the selling price
-    const avgRate = totalIn > 0 ? num(i?.amount) / totalIn : num(it.purchaseRate);
+    const q = qty.get(it.id) ?? { totalIn: 0, totalOut: 0, adjust: 0 };
+    const opening = it.isService ? 0 : num(it.openingQty);
+    const balance = it.isService ? 0 : opening + q.totalIn - q.totalOut + q.adjust;
+    const st = valuation.final.get(it.id);
+    // an item never bought is valued at its purchase price without GST, never at the selling price
+    const avgRate = st?.avg ?? 0;
     const low = num(it.lowStockLevel);
     return {
       id: it.id,
       name: it.name,
       unit: it.unit,
-      totalIn,
-      totalOut,
-      adjust,
+      opening,
+      totalIn: q.totalIn,
+      totalOut: q.totalOut,
+      adjust: q.adjust,
       balance,
       avgRate,
       value: Math.max(balance, 0) * avgRate,
       lowStockLevel: low,
-      isLow: low > 0 && balance <= low,
+      isLow: !it.isService && low > 0 && balance <= low,
       active: it.active,
+      isService: it.isService,
     };
   });
 });
@@ -431,9 +529,11 @@ export type PartyBalance = {
 
 // Shared by party balances and ageing, so a page that shows both (the dashboard) asks only once per request.
 const partiesOf = cache(async (type: "CLIENT" | "SUPPLIER") => db.party.findMany({ where: { type }, orderBy: { name: "asc" } }));
+// a payment settles the cash plus the income tax deducted at source (src/lib/tds.ts)
 const paidByParty = cache(async (direction: "IN" | "OUT") =>
-  db.payment.groupBy({ by: ["partyId"], where: { direction, ...notBounced }, _sum: { amount: true } }),
+  db.payment.groupBy({ by: ["partyId"], where: { direction, ...notBounced }, _sum: { amount: true, tds: true } }),
 );
+const settledOf = (s: { amount?: unknown; tds?: unknown }) => num(s.amount) + num(s.tds);
 const returnedByParty = cache(async (direction: "FROM_CLIENT" | "TO_SUPPLIER") =>
   db.returnDoc.groupBy({ by: ["partyId"], where: { direction }, _sum: { amount: true } }),
 );
@@ -443,15 +543,16 @@ export async function getPartyBalances(type: "CLIENT" | "SUPPLIER"): Promise<Par
   const [parties, billed, freight, paid, rets] = await Promise.all([
     partiesOf(type),
     isClient
-      ? db.outgoing.groupBy({ by: ["partyId"], _sum: { amount: true } })
+      ? db.outgoing.groupBy({ by: ["partyId"], _sum: { amount: true, tcs: true } })
       : db.incoming.groupBy({ by: ["partyId"], _sum: { amount: true } }),
-    isClient ? Promise.resolve([]) : db.incoming.groupBy({ by: ["partyId"], _sum: { freight: true } }),
+    isClient ? Promise.resolve([]) : db.incoming.groupBy({ by: ["partyId"], _sum: { freight: true, tds: true } }),
     paidByParty(isClient ? "IN" : "OUT"),
     returnedByParty(isClient ? "FROM_CLIENT" : "TO_SUPPLIER"),
   ]);
-  const mb = new Map(billed.map((b) => [b.partyId, num((b._sum as { amount?: unknown }).amount)]));
-  const mf = new Map((freight as { partyId: number; _sum: { freight?: unknown } }[]).map((b) => [b.partyId, num(b._sum.freight)]));
-  const mp = new Map(paid.map((b) => [b.partyId, num(b._sum.amount)]));
+  // a sale is owed with its TCS; a purchase with its freight, less the TDS we deduct (src/lib/tds.ts billOwed)
+  const mb = new Map(billed.map((b) => [b.partyId, num((b._sum as { amount?: unknown }).amount) + num((b._sum as { tcs?: unknown }).tcs)]));
+  const mf = new Map((freight as { partyId: number; _sum: { freight?: unknown; tds?: unknown } }[]).map((b) => [b.partyId, num(b._sum.freight) - num(b._sum.tds)]));
+  const mp = new Map(paid.map((b) => [b.partyId, settledOf(b._sum)]));
   const mr = new Map(rets.map((b) => [b.partyId, num(b._sum.amount)]));
   return parties.map((p) => {
     const opening = num(p.openingBalance);
@@ -510,12 +611,16 @@ export async function getStatement(partyId: number) {
     createdAt: Date;
     amount: unknown;
     freight?: unknown;
+    tcs?: unknown;
+    tds?: unknown;
     challanNo?: string | null;
     billNo?: string | null;
     lines: { item: { name: string; unit: string }; quantity: unknown; rate: unknown }[];
   }[]) {
     const detail = d.lines.map((l) => `${l.item.name} ${q2(num(l.quantity))} ${l.item.unit} @ ${q2(num(l.rate))}`).join(", ");
     const fr = num(d.freight);
+    const tcs = num(d.tcs);
+    const tds = num(d.tds);
     raw.push({
       key: `b${d.id}`,
       id: d.id,
@@ -523,8 +628,8 @@ export async function getStatement(partyId: number) {
       sort: d.createdAt.getTime(),
       kind: "BILL",
       ref: (isClient ? d.challanNo : d.billNo) ?? "",
-      details: detail + (fr > 0 ? ` + freight ${q2(fr)}` : ""),
-      debit: num(d.amount) + fr,
+      details: detail + (fr > 0 ? ` + freight ${q2(fr)}` : "") + (tcs > 0 ? ` + TCS ${q2(tcs)}` : "") + (tds > 0 ? ` - TDS ${q2(tds)}` : ""),
+      debit: num(d.amount) + fr + tcs - tds,
       credit: 0,
     });
   }
@@ -535,7 +640,10 @@ export async function getStatement(partyId: number) {
     if (termName) detail += `${detail ? " · " : ""}${termName}`;
     if (p.chequeNo) detail += `${detail ? " · " : ""}cheque ${p.chequeNo}${p.bankName ? ` (${p.bankName})` : ""}`;
     else if (p.reference) detail += `${detail ? " · " : ""}${p.reference}`;
-    if (bounced) detail += ` - cheque bounced, ${q2(num(p.amount))} not counted`;
+    const tds = num(p.tds);
+    if (tds > 0) detail += `${detail ? " · " : ""}TDS ${q2(tds)}${p.tdsSection ? ` (${p.tdsSection})` : ""}`;
+    if (p.advance) detail += `${detail ? " · " : ""}advance`;
+    if (bounced) detail += ` - cheque bounced, ${q2(num(p.amount) + tds)} not counted`;
     else if (p.chequeStatus === "PENDING") detail += " - cheque not cleared yet";
     raw.push({
       key: `p${p.id}`,
@@ -546,7 +654,7 @@ export async function getStatement(partyId: number) {
       ref: p.chequeNo ?? p.reference ?? "",
       details: detail,
       debit: 0,
-      credit: bounced ? 0 : num(p.amount),
+      credit: bounced ? 0 : num(p.amount) + tds,
       pending: p.chequeStatus === "PENDING",
     });
   }
@@ -632,18 +740,18 @@ export async function getAgeing(type: "CLIENT" | "SUPPLIER", asOf: Date = todayD
   const [parties, docs, paid, rets] = await Promise.all([
     partiesOf(type),
     isClient
-      ? db.outgoing.findMany({ select: { partyId: true, date: true, amount: true } })
-      : db.incoming.findMany({ select: { partyId: true, date: true, amount: true, freight: true } }),
+      ? db.outgoing.findMany({ select: { partyId: true, date: true, amount: true, tcs: true } })
+      : db.incoming.findMany({ select: { partyId: true, date: true, amount: true, freight: true, tds: true } }),
     paidByParty(isClient ? "IN" : "OUT"),
     returnedByParty(isClient ? "FROM_CLIENT" : "TO_SUPPLIER"),
   ]);
   const billsBy = new Map<number, { date: Date; amount: number }[]>();
-  for (const d of docs as { partyId: number; date: Date; amount: unknown; freight?: unknown }[]) {
+  for (const d of docs as { partyId: number; date: Date; amount: unknown; freight?: unknown; tcs?: unknown; tds?: unknown }[]) {
     const arr = billsBy.get(d.partyId) ?? [];
-    arr.push({ date: d.date, amount: num(d.amount) + num(d.freight) });
+    arr.push({ date: d.date, amount: num(d.amount) + num(d.freight) + num(d.tcs) - num(d.tds) });
     billsBy.set(d.partyId, arr);
   }
-  const mp = new Map(paid.map((x) => [x.partyId, num(x._sum.amount)]));
+  const mp = new Map(paid.map((x) => [x.partyId, settledOf(x._sum)]));
   const mr = new Map(rets.map((x) => [x.partyId, num(x._sum.amount)]));
   const rows: AgeingRow[] = [];
   for (const p of parties) {

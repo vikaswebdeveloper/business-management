@@ -2,8 +2,11 @@ import { Suspense } from "react";
 import type { Metadata } from "next";
 import { ShoppingBag, Users, Clock, IndianRupee } from "lucide-react";
 import { db } from "@/lib/db";
+import { SHARE_LINKS_KEY, saleShareText, shareLinksOn } from "@/lib/share-link-server";
+import { ShareInvoiceIcon } from "@/components/share/share-invoice";
 import { requireUser, isOwner } from "@/lib/auth";
 import { GstDocButtons } from "@/app/(app)/gst/_parts/doc-buttons";
+import { isServiceCode, needsEwayBill } from "@/lib/gst-math";
 import { getBusiness } from "@/lib/queries";
 import { requestRange } from "@/lib/request";
 import { outgoingWhere } from "@/lib/filters";
@@ -47,7 +50,8 @@ async function Content({ searchParams }: { searchParams: Promise<Record<string, 
   const user = await requireUser();
   const owner = isOwner(user);
   // e-invoice and e-way bill files only make sense for a business registered for GST
-  const businessP = owner ? getBusiness() : null; // runs alongside the queries below
+  const businessP = getBusiness(); // runs alongside the queries below (the name goes into shared invoices)
+  const linkP = db.setting.findFirst({ where: { key: SHARE_LINKS_KEY } });
   // the Cancelled tab lists only cancelled invoices; everywhere else they are hidden (see src/lib/tenant.ts)
   const showCancelled = sp.cancelled === "1";
   const where = showCancelled ? { AND: [outgoingWhere(sp, range), { cancelled: true }] } : outgoingWhere(sp, range);
@@ -76,7 +80,9 @@ async function Content({ searchParams }: { searchParams: Promise<Record<string, 
       : Promise.resolve(null),
     getStock(),
   ]);
-  const gstRegistered = !!businessP && (await businessP).gstScheme === "REGULAR";
+  const business = await businessP;
+  const gstRegistered = owner && business.gstScheme === "REGULAR";
+  const share = { id: user.business.id, name: business.businessName, linksOn: shareLinksOn((await linkP)?.value) };
   const { rows, info } = paged;
   const locF = await locP;
   const total = info.total;
@@ -153,10 +159,24 @@ async function Content({ searchParams }: { searchParams: Promise<Record<string, 
                 <Badge className="border-rose-500/30 bg-rose-500/12 text-rose-700 dark:text-rose-400" data-cancelled>
                   Cancelled
                 </Badge>
-              ) : r.status === "PENDING" ? (
-                <Badge className="border-amber-500/30 bg-amber-500/15 text-amber-700 dark:text-amber-400">Pending</Badge>
               ) : (
-                <Badge className="border-emerald-500/25 bg-emerald-500/12 text-emerald-700 dark:text-emerald-400">Delivered</Badge>
+                <>
+                  {r.status === "PENDING" ? (
+                    <Badge className="border-amber-500/30 bg-amber-500/15 text-amber-700 dark:text-amber-400">Pending</Badge>
+                  ) : (
+                    <Badge className="border-emerald-500/25 bg-emerald-500/12 text-emerald-700 dark:text-emerald-400">Delivered</Badge>
+                  )}
+                  {gstRegistered &&
+                    needsEwayBill({
+                      total: num(r.amount),
+                      ewayBillNo: r.ewayBillNo,
+                      lines: r.lines.map((l) => ({ isService: l.item.isService || isServiceCode(l.hsn ?? l.item.hsn ?? "") })),
+                    }) && (
+                      <Badge className="border-amber-500/30 bg-amber-500/15 text-amber-700 dark:text-amber-400" data-eway-needed title="Goods over ₹50,000 need an e-way bill">
+                        E-way bill needed
+                      </Badge>
+                    )}
+                </>
               )
             }
             meta={
@@ -180,6 +200,7 @@ async function Content({ searchParams }: { searchParams: Promise<Record<string, 
             actions={
               <>
                 <PrintLink href={`/print/outgoing/${r.id}`} label="Print invoice" />
+                {!r.cancelled && <ShareInvoiceIcon phone={r.party.phone} text={saleShareText(r, share)} />}
                 {owner && gstRegistered && !r.cancelled && <GstDocButtons id={r.id} />}
                 {owner && !r.cancelled && (
                   <>

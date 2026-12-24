@@ -73,11 +73,23 @@ export const BUSINESS_KEYS = [
   "roundOff",
   // "true" when the business must issue e-invoices (turnover above the limit)
   "eInvoice",
+  // letter of undertaking for exports and SEZ supplies without payment of IGST: its ARN and the last day it is valid
+  "lutNumber",
+  "lutValidUpto",
+  // transport businesses: GST on freight, RCM (5% paid by registered clients, the default), FCM12 (12% on the bill) or OFF
+  "gtaMode",
   "bankName",
   "bankAccount",
   "bankIfsc",
   "invoiceFooter",
   "whatsappTemplate",
+  // printing (Settings, Printing): terms on invoices, who signs, default paper (a4 | a5 | thermal), UPI ID and payee
+  // name. The logo and signature images are kept apart (src/lib/print-options.ts IMAGE_KEYS).
+  "invoiceTerms",
+  "signatoryName",
+  "printPaper",
+  "upiId",
+  "upiName",
 ] as const;
 
 export const ENTITY_LABEL: Record<string, string> = {
@@ -91,6 +103,10 @@ export const ENTITY_LABEL: Record<string, string> = {
   staff: "Staff member",
   returnDoc: "Return",
   stockAdjustment: "Stock adjustment",
+  ledgerAccount: "Ledger account",
+  journal: "Journal voucher",
+  quotation: "Quotation",
+  purchaseOrder: "Purchase order",
   option: "List value",
   user: "User",
   setting: "Business details",
@@ -107,8 +123,8 @@ export const NAV_GROUPS: NavGroup[] = [
   {
     title: "Buy and sell",
     items: [
-      { href: "/outgoing", label: "Sales", icon: "ArrowUpFromLine" },
-      { href: "/incoming", label: "Purchases", icon: "ArrowDownToLine" },
+      { href: "/outgoing", label: "Sales", icon: "ArrowUpFromLine", also: ["/quotations"] },
+      { href: "/incoming", label: "Purchases", icon: "ArrowDownToLine", also: ["/purchase-orders"] },
       { href: "/payments", label: "Payments", icon: "Wallet" },
       { href: "/expenses", label: "Expenses", icon: "Receipt" },
       { href: "/returns", label: "Returns", icon: "Undo2" },
@@ -127,6 +143,8 @@ export const NAV_GROUPS: NavGroup[] = [
       { href: "/ledger", label: "Clients & suppliers", icon: "BookOpen", owner: true, also: ["/ageing"] },
       { href: "/staff", label: "Staff", icon: "Users", owner: true },
       { href: "/profit-loss", label: "Profit & Loss", icon: "TrendingUp", owner: true },
+      { href: "/books", label: "Books & balance sheet", icon: "Scale", owner: true },
+      { href: "/reports", label: "Reports", icon: "ClipboardList", owner: true },
       { href: "/gst", label: "GST returns", icon: "Landmark", owner: true },
       { href: "/settings", label: "Settings", icon: "Settings", owner: true, also: ["/activity"] },
     ],
@@ -139,6 +157,11 @@ export const TAB_PAGE_TITLES: Record<string, string> = {
   "/prices": "Price list",
   "/ageing": "Dues ageing",
   "/activity": "Activity log",
+  "/books/journal": "Journal vouchers",
+  "/quotations": "Quotations",
+  "/purchase-orders": "Purchase orders",
+  "/books/trial-balance": "Trial balance",
+  "/books/balance-sheet": "Balance sheet",
 };
 
 export const ADMIN_NAV: NavGroup[] = [

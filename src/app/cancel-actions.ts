@@ -4,6 +4,7 @@ import { requireOwner } from "@/lib/auth";
 import { audit } from "@/lib/audit";
 import { InputError, run } from "@/lib/action-helpers";
 import type { ActionState } from "@/lib/action-types";
+import { assertNotFiled } from "@/lib/gst-filing";
 
 /**
  * Cancels a sales invoice, as GST requires instead of deleting it: the invoice keeps its number (so the series has
@@ -20,6 +21,7 @@ export async function cancelInvoice(id: number, reason: string): Promise<ActionS
     // a plain read hides cancelled invoices, so a second cancel finds nothing
     const inv = await tx.outgoing.findFirst({ where: { id }, select: { id: true, invoiceNo: true, challanNo: true, amount: true } });
     if (!inv) throw new InputError("This invoice was not found or is already cancelled");
+    await assertNotFiled(tx, "outgoing", id, "cancel");
     await tx.outgoing.update({ where: { id }, data: { cancelled: true, cancelledAt: new Date(), cancelReason: why } });
     await audit(tx, {
       userId: user.id,

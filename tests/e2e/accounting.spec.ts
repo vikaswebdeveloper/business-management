@@ -19,7 +19,14 @@ test("the profit and loss statement adds up and matches the dashboard", async ({
   const net = find("Net profit");
   const returns = lines.find((l) => l.label === "Less: returns from clients")?.amount ?? 0;
   close(find("Net sales"), find("Sales") - returns);
-  close(gross, find("Net sales") - find("Less: cost of goods sold"));
+  // trading account: freight on purchases is a direct cost, above gross profit
+  const freight = lines.find((l) => l.label === "Freight on purchases")?.amount ?? 0;
+  close(gross, find("Net sales") - find("Cost of goods sold") - freight);
+  // cost of goods sold = opening stock + purchases - closing stock - stock lost (or + extra stock found)
+  const lost = lines.find((l) => l.label.endsWith("(shown below)"));
+  const lostSigned = lost ? (lost.label.startsWith("Add:") ? -lost.amount : lost.amount) : 0;
+  // four figures each shown in whole rupees, so allow two rupees of rounding
+  expect(Math.abs(find("Cost of goods sold") - (find("Opening stock") + find("Add: purchases at cost, less returns to suppliers") - find("Less: closing stock") - lostSigned))).toBeLessThanOrEqual(2);
 
   // everything between gross profit and net profit is a cost ("Less") or a gain ("Add")
   const from = lines.findIndex((l) => l.label === "Gross profit");

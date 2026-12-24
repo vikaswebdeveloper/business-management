@@ -27,7 +27,16 @@ export const TAXABILITY_OPTIONS = [
 
 // ------------------------------------------------------------------ item
 
-export type ItemGstRow = { hsn: string | null; gstRate: Dec; cessRate: Dec; taxability: string; rateIncludesTax: boolean };
+export type ItemGstRow = {
+  hsn: string | null;
+  gstRate: Dec;
+  cessRate: Dec;
+  taxability: string;
+  rateIncludesTax: boolean;
+  hsnDescription?: string | null;
+  isService?: boolean;
+  cessPerUnit?: Dec;
+};
 
 export function ItemGstFields({ row }: { row?: ItemGstRow | null }) {
   return (
@@ -40,6 +49,7 @@ export function ItemGstFields({ row }: { row?: ItemGstRow | null }) {
         placeholder="e.g. 8539"
         hint="4, 6 or 8 digits. SAC codes for services start with 99."
       />
+      <TextField name="hsnDescription" label="HSN description" defaultValue={row?.hsnDescription} placeholder="e.g. Cotton woven fabric" hint="Shown in the HSN summary of the returns" />
       <Field label="GST rate" htmlFor="f-gstRate">
         <FancySelect name="gstRate" options={RATE_OPTIONS} defaultValue={row ? String(Number(s(row.gstRate))) : "18"} />
       </Field>
@@ -47,6 +57,23 @@ export function ItemGstFields({ row }: { row?: ItemGstRow | null }) {
         <FancySelect name="taxability" options={TAXABILITY_OPTIONS} defaultValue={row?.taxability ?? "TAXABLE"} />
       </Field>
       <TextField name="cessRate" label="Cess (%)" type="number" step="0.01" inputMode="decimal" defaultValue={row && Number(s(row.cessRate)) ? s(row.cessRate) : ""} placeholder="0" />
+      <TextField
+        name="cessPerUnit"
+        label="Cess per unit (₹)"
+        type="number"
+        step="0.01"
+        inputMode="decimal"
+        defaultValue={row && Number(s(row.cessPerUnit)) ? s(row.cessPerUnit) : ""}
+        placeholder="0"
+        hint="Fixed cess on each unit, on top of the cess percent"
+      />
+      <label className="flex items-start gap-2 text-sm sm:col-span-2">
+        <input type="checkbox" name="isService" defaultChecked={!!row?.isService} className="mt-0.5 size-4 accent-[var(--primary)]" />
+        <span>
+          This is a service (SAC, no stock)
+          <span className="block text-xs text-muted-foreground">For freight, labour or other services. Services have no stock or opening stock.</span>
+        </span>
+      </label>
       <label className="flex items-start gap-2 text-sm sm:col-span-2">
         <input type="checkbox" name="rateIncludesTax" defaultChecked={!!row?.rateIncludesTax} className="mt-0.5 size-4 accent-[var(--primary)]" />
         <span>

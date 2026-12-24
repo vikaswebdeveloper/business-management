@@ -6,7 +6,7 @@ import { db } from "@/lib/db";
 import { audit, snapshot } from "@/lib/audit";
 import { InputError, decimal, oneOf, str } from "@/lib/validate";
 import { ReadOnlyError } from "@/lib/tenant";
-import { parseItemGst, parsePartyGst } from "@/lib/gst-input";
+import { parseItemExtra, parseItemGst, parsePartyGst } from "@/lib/gst-input";
 import { GST_STATES } from "@/lib/gst";
 
 // Adding a new product, client or supplier from inside a sale, purchase or return, without leaving the form.
@@ -23,6 +23,8 @@ export type QuickItem = {
   cessRate: number;
   taxability: string;
   rateIncludesTax: boolean;
+  cessPerUnit: number;
+  isService: boolean;
   active: boolean;
 };
 export type QuickParty = { id: number; name: string; city: string | null; state: string | null; type: string; gstType: string; gstin: string | null; stateCode: string | null; active: boolean };
@@ -53,12 +55,14 @@ export async function quickAddItem(fd: FormData): Promise<Result<QuickItem>> {
   const user = await requireOwner();
   return guard(async () => {
     const gst = parseItemGst(fd);
+    const extra = parseItemExtra(fd);
     const data = {
       name: str(fd, "name", true),
-      unit: str(fd, "unit") ?? "Pcs",
+      unit: str(fd, "unit") ?? (extra.isService ? "Nos" : "Pcs"),
       defaultRate: decimal(fd, "defaultRate"),
       purchaseRate: decimal(fd, "purchaseRate"),
       ...gst,
+      ...extra,
     };
     return db.$transaction(async (tx) => {
       const row = await tx.item.create({ data });
@@ -74,6 +78,8 @@ export async function quickAddItem(fd: FormData): Promise<Result<QuickItem>> {
         cessRate: Number(row.cessRate),
         taxability: row.taxability,
         rateIncludesTax: row.rateIncludesTax,
+        cessPerUnit: Number(row.cessPerUnit),
+        isService: row.isService,
         active: true,
       };
     });

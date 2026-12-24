@@ -7,7 +7,7 @@ test("create, validate, edit, print and delete a delivery", async ({ page, conte
   await page.goto("/outgoing");
   await page.getByRole("button", { name: "New entry" }).click();
   const dialog = page.getByRole("dialog");
-  await choose(page, dialog.getByLabel("Client", { exact: true }), /Patel Fashion House/);
+  await choose(page, dialog.getByLabel(/^Client\*?$/), /Patel Fashion House/);
 
   // validation keeps what was typed
   await choose(page, dialog.getByLabel("Item 1"), "Grey Fabric");
@@ -70,7 +70,7 @@ test("purchase total includes freight", async ({ page }) => {
   const before = rupees(await kpi(page, "Total cost").textContent());
   await page.getByRole("button", { name: "New entry" }).click();
   const dialog = page.getByRole("dialog");
-  await choose(page, dialog.getByLabel("Supplier", { exact: true }), /Shree Ram Textiles/);
+  await choose(page, dialog.getByLabel(/^Supplier\*?$/), /Shree Ram Textiles/);
   await choose(page, dialog.getByLabel("Item 1"), "Grey Fabric");
   await dialog.getByLabel("Quantity 1").fill("10");
   await dialog.getByLabel("Freight (₹)").fill("250");

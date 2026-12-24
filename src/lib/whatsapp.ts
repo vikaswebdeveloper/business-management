@@ -14,9 +14,10 @@ export const DEFAULT_WHATSAPP_TEMPLATE =
 
 export function fillTemplate(
   template: string,
-  vars: { name: string; amount: string; overdue?: string; business: string; date: string },
+  vars: { name: string; amount: string; overdue?: string; business: string; date: string; oldest?: string | null },
 ): string {
   return template
+    .replaceAll("{oldest}", vars.oldest || vars.date)
     .replaceAll("{name}", vars.name)
     .replaceAll("{amount}", vars.amount)
     .replaceAll("{overdue}", vars.overdue ?? vars.amount)
@@ -28,4 +29,19 @@ export function whatsappLink(phone: string | null | undefined, text: string): st
   const n = normalizePhone(phone);
   const q = `text=${encodeURIComponent(text)}`;
   return n ? `https://wa.me/${n}?${q}` : `https://wa.me/?${q}`;
+}
+
+/**
+ * Payment reminder: the owner's template, plus the date of the oldest unpaid bill when the template does not mention it
+ * itself ({oldest}), so the client knows which bills are meant.
+ */
+export function reminderText(
+  template: string,
+  vars: { name: string; amount: string; overdue?: string; business: string; date: string; oldest?: string | null },
+): string {
+  const text = fillTemplate(template, vars);
+  if (!vars.oldest || template.includes("{oldest}")) return text;
+  const note = ` The oldest unpaid bill is dated ${vars.oldest}.`;
+  const thanks = text.lastIndexOf(" Thank you");
+  return thanks > 0 ? text.slice(0, thanks) + note + text.slice(thanks) : text + note;
 }

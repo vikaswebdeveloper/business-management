@@ -32,23 +32,33 @@ model Option {
 }
 
 model Item {
-  id              Int      @id @default(autoincrement())
-  businessId      Int      @default(0)
+  id              Int         @id @default(autoincrement())
+  businessId      Int         @default(0)
   name            String
-  unit            String   @default("Pcs")
-  defaultRate     Decimal  @default(0) // fixed selling rate
-  purchaseRate    Decimal  @default(0) // fixed purchase rate
-  lowStockLevel   Decimal  @default(0)
+  unit            String      @default("Pcs")
+  defaultRate     Decimal     @default(0) // fixed selling rate
+  purchaseRate    Decimal     @default(0) // fixed purchase rate
+  lowStockLevel   Decimal     @default(0)
   // GST: HSN (goods) or SAC (services) code, tax rate in percent, cess in percent
   hsn             String?
-  gstRate         Decimal  @default(0)
-  cessRate        Decimal  @default(0)
+  gstRate         Decimal     @default(0)
+  cessRate        Decimal     @default(0)
   // TAXABLE | EXEMPT | NIL | NON_GST
-  taxability      String   @default("TAXABLE")
+  taxability      String      @default("TAXABLE")
   // true when defaultRate and purchaseRate already include GST
-  rateIncludesTax Boolean  @default(false)
-  active          Boolean  @default(true)
-  createdAt       DateTime @default(now())
+  rateIncludesTax Boolean     @default(false)
+  // short description printed in the HSN summary; true for services (SAC codes, no stock)
+  hsnDescription  String?
+  isService       Boolean     @default(false)
+  // fixed cess in rupees per unit, on top of cessRate (for example on tobacco and some vehicles)
+  cessPerUnit     Decimal     @default(0)
+  // stock and its value at the start (before the first entry); valued at cost, never counted as profit
+  openingQty      Decimal     @default(0)
+  openingValue    Decimal     @default(0)
+  active          Boolean     @default(true)
+  rates           ItemRate[]
+  orderLines      OrderLine[]
+  createdAt       DateTime    @default(now())
 
   incomingLines    IncomingLine[]
   outgoingLines    OutgoingLine[]
@@ -84,6 +94,7 @@ model Party {
   incoming Incoming[]
   outgoing Outgoing[]
   payments Payment[]
+  orders   Order[]
   returns  ReturnDoc[]
 
   business Business @relation(fields: [businessId], references: [id])
@@ -113,32 +124,44 @@ model Staff {
 }
 
 model Incoming {
-  id            Int      @id @default(autoincrement())
-  businessId    Int      @default(0)
-  date          DateTime
-  partyId       Int
-  typeId        Int?
-  amount        Decimal  @default(0)
-  freight       Decimal  @default(0)
-  truckNo       String?
-  driverName    String?
-  fromPlace     String?
-  toPlace       String?
-  billNo        String?
-  note          String?
+  id                Int       @id @default(autoincrement())
+  businessId        Int       @default(0)
+  date              DateTime
+  partyId           Int
+  typeId            Int?
+  amount            Decimal   @default(0)
+  freight           Decimal   @default(0)
+  truckNo           String?
+  driverName        String?
+  fromPlace         String?
+  toPlace           String?
+  billNo            String?
+  note              String?
   // GST totals. amount = grand total the party owes (taxable + tax + roundOff).
-  taxable       Decimal  @default(0)
-  cgst          Decimal  @default(0)
-  sgst          Decimal  @default(0)
-  igst          Decimal  @default(0)
-  cess          Decimal  @default(0)
-  roundOff      Decimal  @default(0)
-  placeOfSupply String? // 2-digit GST state code
-  reverseCharge Boolean  @default(false)
+  taxable           Decimal   @default(0)
+  cgst              Decimal   @default(0)
+  sgst              Decimal   @default(0)
+  igst              Decimal   @default(0)
+  cess              Decimal   @default(0)
+  roundOff          Decimal   @default(0)
+  placeOfSupply     String? // 2-digit GST state code
+  reverseCharge     Boolean   @default(false)
   // Input tax credit can be claimed (false for blocked credits)
-  itcEligible   Boolean  @default(true)
-  createdById   Int?
-  createdAt     DateTime @default(now())
+  itcEligible       Boolean   @default(true)
+  // import of goods: bill of entry details (IGST paid at customs is claimed as import ITC)
+  billOfEntryNo     String?
+  billOfEntryDate   DateTime?
+  portCode          String?
+  tds               Decimal   @default(0)
+  tdsRate           Decimal   @default(0)
+  itcReversed       Decimal   @default(0)
+  itcReversedAt     DateTime?
+  createdById       Int?
+  // the GSTIN (branch) this entry belongs to; null means the business's main GSTIN
+  branchId          Int?
+  // goods received back from a job worker, against the challan sent
+  jobWorkOutgoingId Int?
+  createdAt         DateTime  @default(now())
 
   party     Party          @relation(fields: [partyId], references: [id])
   type      Option?        @relation("IncomingType", fields: [typeId], references: [id])
@@ -153,20 +176,22 @@ model Incoming {
 }
 
 model IncomingLine {
-  id         Int     @id @default(autoincrement())
-  incomingId Int
-  itemId     Int
-  quantity   Decimal
-  rate       Decimal
-  amount     Decimal
+  id          Int     @id @default(autoincrement())
+  incomingId  Int
+  itemId      Int
+  quantity    Decimal
+  rate        Decimal
+  amount      Decimal
+  // discount in percent on quantity x rate, taken off before tax
+  discountPct Decimal @default(0)
   // GST, copied from the item when the entry is saved (see src/lib/gst.ts). amount = taxable value of the line.
-  hsn        String?
-  gstRate    Decimal @default(0)
-  cessRate   Decimal @default(0)
-  cgst       Decimal @default(0)
-  sgst       Decimal @default(0)
-  igst       Decimal @default(0)
-  cess       Decimal @default(0)
+  hsn         String?
+  gstRate     Decimal @default(0)
+  cessRate    Decimal @default(0)
+  cgst        Decimal @default(0)
+  sgst        Decimal @default(0)
+  igst        Decimal @default(0)
+  cess        Decimal @default(0)
 
   incoming Incoming @relation(fields: [incomingId], references: [id], onDelete: Cascade)
   item     Item     @relation(fields: [itemId], references: [id])
@@ -177,44 +202,55 @@ model IncomingLine {
 
 // status PENDING | DELIVERED
 model Outgoing {
-  id            Int       @id @default(autoincrement())
-  businessId    Int       @default(0)
-  date          DateTime
-  partyId       Int
-  typeId        Int?
-  amount        Decimal   @default(0)
-  challanNo     String?
-  truckNo       String?
-  driverName    String?
-  fromPlace     String?
-  toPlace       String?
-  status        String    @default("DELIVERED")
-  note          String?
+  id                  Int       @id @default(autoincrement())
+  businessId          Int       @default(0)
+  date                DateTime
+  partyId             Int
+  typeId              Int?
+  amount              Decimal   @default(0)
+  challanNo           String?
+  truckNo             String?
+  driverName          String?
+  fromPlace           String?
+  toPlace             String?
+  status              String    @default("DELIVERED")
+  note                String?
   // GST tax invoice number, numbered per business and financial year (src/lib/gst.ts nextInvoiceNo)
-  invoiceNo     String?
+  invoiceNo           String?
   // GST totals. amount = grand total the party owes (taxable + tax + roundOff).
-  taxable       Decimal   @default(0)
-  cgst          Decimal   @default(0)
-  sgst          Decimal   @default(0)
-  igst          Decimal   @default(0)
-  cess          Decimal   @default(0)
-  roundOff      Decimal   @default(0)
-  placeOfSupply String? // 2-digit GST state code
-  reverseCharge Boolean   @default(false)
+  taxable             Decimal   @default(0)
+  cgst                Decimal   @default(0)
+  sgst                Decimal   @default(0)
+  igst                Decimal   @default(0)
+  cess                Decimal   @default(0)
+  roundOff            Decimal   @default(0)
+  placeOfSupply       String? // 2-digit GST state code
+  reverseCharge       Boolean   @default(false)
+  // export or SEZ supply without payment of tax, under a letter of undertaking (LUT) or bond
+  lut                 Boolean   @default(false)
+  tcs                 Decimal   @default(0)
+  tcsRate             Decimal   @default(0)
+  amendedAt           DateTime?
+  originalInvoiceNo   String?
+  originalInvoiceDate DateTime?
   // e-invoice and e-way bill details, filled after uploading the JSON to the government portal
-  irn           String?
-  ackNo         String?
-  ackDate       DateTime?
+  irn                 String?
+  ackNo               String?
+  ackDate             DateTime?
   // a cancelled invoice keeps its number (GST needs an unbroken series) but counts nowhere: not in sales, stock,
   // balances or returns, except as cancelled in GSTR-1 table 13. Reads hide it unless asked (see src/lib/tenant.ts).
-  cancelled     Boolean   @default(false)
-  cancelledAt   DateTime?
-  cancelReason  String?
-  ewayBillNo    String?
-  ewayBillDate  DateTime?
-  distanceKm    Int?
-  createdById   Int?
-  createdAt     DateTime  @default(now())
+  cancelled           Boolean   @default(false)
+  cancelledAt         DateTime?
+  cancelReason        String?
+  ewayBillNo          String?
+  ewayBillDate        DateTime?
+  distanceKm          Int?
+  createdById         Int?
+  // the GSTIN (branch) this entry belongs to; null means the business's main GSTIN
+  branchId            Int?
+  // goods sent to a job worker on a delivery challan (no sale; ITC-04)
+  jobWork             Boolean   @default(false)
+  createdAt           DateTime  @default(now())
 
   party     Party          @relation(fields: [partyId], references: [id])
   type      Option?        @relation("OutgoingType", fields: [typeId], references: [id])
@@ -229,20 +265,22 @@ model Outgoing {
 }
 
 model OutgoingLine {
-  id         Int     @id @default(autoincrement())
-  outgoingId Int
-  itemId     Int
-  quantity   Decimal
-  rate       Decimal
-  amount     Decimal
+  id          Int     @id @default(autoincrement())
+  outgoingId  Int
+  itemId      Int
+  quantity    Decimal
+  rate        Decimal
+  amount      Decimal
+  // discount in percent on quantity x rate, taken off before tax
+  discountPct Decimal @default(0)
   // GST, copied from the item when the entry is saved (see src/lib/gst.ts). amount = taxable value of the line.
-  hsn        String?
-  gstRate    Decimal @default(0)
-  cessRate   Decimal @default(0)
-  cgst       Decimal @default(0)
-  sgst       Decimal @default(0)
-  igst       Decimal @default(0)
-  cess       Decimal @default(0)
+  hsn         String?
+  gstRate     Decimal @default(0)
+  cessRate    Decimal @default(0)
+  cgst        Decimal @default(0)
+  sgst        Decimal @default(0)
+  igst        Decimal @default(0)
+  cess        Decimal @default(0)
 
   outgoing Outgoing @relation(fields: [outgoingId], references: [id], onDelete: Cascade)
   item     Item     @relation(fields: [itemId], references: [id])
@@ -253,22 +291,35 @@ model OutgoingLine {
 
 // direction IN | OUT ; chequeStatus "" | PENDING | CLEARED | BOUNCED
 model Payment {
-  id           Int       @id @default(autoincrement())
-  businessId   Int       @default(0)
-  date         DateTime
-  direction    String
-  partyId      Int
-  amount       Decimal
-  modeId       Int?
-  termId       Int?
-  reference    String?
-  chequeNo     String?
-  chequeDate   DateTime?
-  bankName     String?
-  chequeStatus String    @default("")
-  note         String?
-  createdById  Int?
-  createdAt    DateTime  @default(now())
+  id                 Int       @id @default(autoincrement())
+  businessId         Int       @default(0)
+  date               DateTime
+  direction          String
+  partyId            Int
+  amount             Decimal
+  modeId             Int?
+  termId             Int?
+  reference          String?
+  chequeNo           String?
+  chequeDate         DateTime?
+  bankName           String?
+  chequeStatus       String    @default("")
+  note               String?
+  tds                Decimal   @default(0)
+  tdsSection         String?
+  advance            Boolean   @default(false)
+  advanceTaxable     Decimal   @default(0)
+  advanceGstRate     Decimal   @default(0)
+  advanceCgst        Decimal   @default(0)
+  advanceSgst        Decimal   @default(0)
+  advanceIgst        Decimal   @default(0)
+  advanceCess        Decimal   @default(0)
+  placeOfSupply      String?
+  adjustedOutgoingId Int?
+  createdById        Int?
+  // the GSTIN (branch) this entry belongs to; null means the business's main GSTIN
+  branchId           Int?
+  createdAt          DateTime  @default(now())
 
   party     Party   @relation(fields: [partyId], references: [id])
   mode      Option? @relation("PaymentMode", fields: [modeId], references: [id])
@@ -299,6 +350,8 @@ model Expense {
   igst          Decimal  @default(0)
   itcEligible   Boolean  @default(false)
   createdById   Int?
+  // the GSTIN (branch) this entry belongs to; null means the business's main GSTIN
+  branchId      Int?
   createdAt     DateTime @default(now())
 
   category  Option  @relation("ExpenseCategory", fields: [categoryId], references: [id])
@@ -413,27 +466,38 @@ model Setting {
 
 // FROM_CLIENT | TO_SUPPLIER
 model ReturnDoc {
-  id            Int      @id @default(autoincrement())
-  businessId    Int      @default(0)
-  date          DateTime
-  direction     String
-  partyId       Int
-  amount        Decimal  @default(0)
-  reference     String?
-  reason        String?
-  note          String?
+  id                 Int       @id @default(autoincrement())
+  businessId         Int       @default(0)
+  date               DateTime
+  direction          String
+  partyId            Int
+  amount             Decimal   @default(0)
+  reference          String?
+  reason             String?
+  note               String?
   // credit note (client returns) or debit note (returns to suppliers) number
-  noteNo        String?
+  noteNo             String?
   // GST totals. amount = grand total the party owes (taxable + tax + roundOff).
-  taxable       Decimal  @default(0)
-  cgst          Decimal  @default(0)
-  sgst          Decimal  @default(0)
-  igst          Decimal  @default(0)
-  cess          Decimal  @default(0)
-  roundOff      Decimal  @default(0)
-  placeOfSupply String? // 2-digit GST state code
+  taxable            Decimal   @default(0)
+  cgst               Decimal   @default(0)
+  sgst               Decimal   @default(0)
+  igst               Decimal   @default(0)
+  cess               Decimal   @default(0)
+  roundOff           Decimal   @default(0)
+  placeOfSupply      String? // 2-digit GST state code
+  // the invoice or purchase bill this note is against, and the GST reason code (01 sales return, 02 post-sale
+  // discount, 03 deficiency in services, 04 correction in invoice, 05 change in POS, 06 finalisation of provisional
+  // assessment, 07 others)
+  originalOutgoingId Int?
+  originalIncomingId Int?
+  reasonCode         String?
+  amendedAt          DateTime?
+  originalNoteNo     String?
+  originalNoteDate   DateTime?
 
   createdById Int?
+  // the GSTIN (branch) this entry belongs to; null means the business's main GSTIN
+  branchId    Int?
   createdAt   DateTime @default(now())
 
   party     Party        @relation(fields: [partyId], references: [id])
@@ -448,20 +512,21 @@ model ReturnDoc {
 }
 
 model ReturnLine {
-  id       Int     @id @default(autoincrement())
-  returnId Int
-  itemId   Int
-  quantity Decimal
-  rate     Decimal
-  amount   Decimal
+  id          Int     @id @default(autoincrement())
+  returnId    Int
+  itemId      Int
+  quantity    Decimal
+  rate        Decimal
+  amount      Decimal
+  discountPct Decimal @default(0)
   // GST, copied from the item when the entry is saved (see src/lib/gst.ts). amount = taxable value of the line.
-  hsn      String?
-  gstRate  Decimal @default(0)
-  cessRate Decimal @default(0)
-  cgst     Decimal @default(0)
-  sgst     Decimal @default(0)
-  igst     Decimal @default(0)
-  cess     Decimal @default(0)
+  hsn         String?
+  gstRate     Decimal @default(0)
+  cessRate    Decimal @default(0)
+  cgst        Decimal @default(0)
+  sgst        Decimal @default(0)
+  igst        Decimal @default(0)
+  cess        Decimal @default(0)
 
   returnDoc ReturnDoc @relation(fields: [returnId], references: [id], onDelete: Cascade)
   item      Item      @relation(fields: [itemId], references: [id])
@@ -544,6 +609,11 @@ model Business {
   stockAdjustments StockAdjustment[]
   audits           AuditLog[]
   settings         Setting[]
+  gstFilings       GstFiling[]
+  ledgerAccounts   LedgerAccount[]
+  journals         Journal[]
+  branches         Branch[]
+  orders           Order[]
 
   @@index([orgId])
 }
@@ -631,4 +701,170 @@ model SiteSetting {
   key       String   @id
   value     String
   updatedAt DateTime @updatedAt
+}
+
+// a GST return marked as filed for a period ("2026-11", or "2026-27" for annual returns); entries in a filed period
+// become amendments. Tax, interest and late fee paid, for the interest calculator.
+model GstFiling {
+  id         Int      @id @default(autoincrement())
+  businessId Int      @default(0)
+  returnType String // GSTR1 | GSTR3B | IFF | GSTR4 | CMP08 | GSTR9 | GSTR9C | ITC04
+  period     String
+  filedAt    DateTime
+  arn        String?
+  taxPaid    Decimal  @default(0)
+  interest   Decimal  @default(0)
+  lateFee    Decimal  @default(0)
+  createdAt  DateTime @default(now())
+
+  business Business @relation(fields: [businessId], references: [id])
+
+  @@unique([businessId, returnType, period])
+  @@index([businessId])
+}
+
+// accounts besides parties, stock and expenses, for Tally-style books. group CAPITAL | DRAWINGS | LOAN_LIABILITY |
+// LOAN_ASSET | FIXED_ASSET | CURRENT_ASSET | CURRENT_LIABILITY | BANK | CASH | INDIRECT_INCOME | DIRECT_INCOME |
+// INDIRECT_EXPENSE | DIRECT_EXPENSE | DUTIES_TAXES
+model LedgerAccount {
+  id               Int      @id @default(autoincrement())
+  businessId       Int      @default(0)
+  name             String
+  group            String
+  // opening balance, positive for debit, negative for credit
+  openingBalance   Decimal  @default(0)
+  // yearly depreciation in percent for fixed assets (written down value)
+  depreciationRate Decimal  @default(0)
+  active           Boolean  @default(true)
+  createdAt        DateTime @default(now())
+
+  debits  Journal[] @relation("JournalDebit")
+  credits Journal[] @relation("JournalCredit")
+
+  business Business @relation(fields: [businessId], references: [id])
+
+  @@unique([businessId, name])
+  @@index([businessId])
+}
+
+// a journal voucher between two ledger accounts (for example capital brought into the bank, a loan, other income)
+model Journal {
+  id              Int      @id @default(autoincrement())
+  businessId      Int      @default(0)
+  date            DateTime
+  debitAccountId  Int
+  creditAccountId Int
+  amount          Decimal
+  note            String?
+  createdById     Int?
+  createdAt       DateTime @default(now())
+
+  debitAccount  LedgerAccount @relation("JournalDebit", fields: [debitAccountId], references: [id])
+  creditAccount LedgerAccount @relation("JournalCredit", fields: [creditAccountId], references: [id])
+
+  business Business @relation(fields: [businessId], references: [id])
+
+  @@index([date])
+  @@index([businessId])
+}
+
+// another GST registration of the same business (a branch in another state, or a second GSTIN in the same state).
+// Entries with a branchId use its GSTIN, state and invoice series; the business settings stay the main GSTIN.
+model Branch {
+  id            Int      @id @default(autoincrement())
+  businessId    Int      @default(0)
+  name          String
+  gstin         String
+  stateCode     String
+  address       String?
+  city          String?
+  pincode       String?
+  invoicePrefix String?
+  active        Boolean  @default(true)
+  createdAt     DateTime @default(now())
+
+  business Business @relation(fields: [businessId], references: [id])
+
+  @@unique([businessId, gstin])
+  @@index([businessId])
+}
+
+// GST rate of an item from a date (rates change by notification); entries use the rate in force on their date,
+// falling back to the item's own rate
+model ItemRate {
+  id          Int      @id @default(autoincrement())
+  itemId      Int
+  fromDate    DateTime
+  gstRate     Decimal  @default(0)
+  cessRate    Decimal  @default(0)
+  cessPerUnit Decimal  @default(0)
+  createdAt   DateTime @default(now())
+
+  item Item @relation(fields: [itemId], references: [id], onDelete: Cascade)
+
+  @@unique([itemId, fromDate])
+  @@index([itemId])
+}
+
+// a quotation to a client (kind QUOTE) or a purchase order to a supplier (kind PO). Not an accounting entry: it
+// touches no stock, balance, P&L or GST return until converted into a sale or purchase.
+// status OPEN | ACCEPTED | REJECTED | CONVERTED | CANCELLED
+model Order {
+  id                  Int       @id @default(autoincrement())
+  businessId          Int       @default(0)
+  kind                String
+  orderNo             String
+  date                DateTime
+  validUntil          DateTime?
+  partyId             Int
+  status              String    @default("OPEN")
+  placeOfSupply       String?
+  taxable             Decimal   @default(0)
+  cgst                Decimal   @default(0)
+  sgst                Decimal   @default(0)
+  igst                Decimal   @default(0)
+  cess                Decimal   @default(0)
+  roundOff            Decimal   @default(0)
+  amount              Decimal   @default(0)
+  terms               String?
+  note                String?
+  // the sale (QUOTE) or purchase (PO) it was converted into
+  convertedOutgoingId Int?
+  convertedIncomingId Int?
+  branchId            Int?
+  createdById         Int?
+  createdAt           DateTime  @default(now())
+
+  party Party       @relation(fields: [partyId], references: [id])
+  lines OrderLine[]
+
+  business Business @relation(fields: [businessId], references: [id])
+
+  @@unique([businessId, kind, orderNo])
+  @@index([businessId])
+  @@index([date])
+  @@index([partyId])
+}
+
+model OrderLine {
+  id          Int     @id @default(autoincrement())
+  orderId     Int
+  itemId      Int
+  quantity    Decimal
+  rate        Decimal
+  discountPct Decimal @default(0)
+  amount      Decimal
+  hsn         String?
+  gstRate     Decimal @default(0)
+  cessRate    Decimal @default(0)
+  cgst        Decimal @default(0)
+  sgst        Decimal @default(0)
+  igst        Decimal @default(0)
+  cess        Decimal @default(0)
+
+  order Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  item  Item  @relation(fields: [itemId], references: [id])
+
+  @@index([orderId])
+  @@index([itemId])
 }

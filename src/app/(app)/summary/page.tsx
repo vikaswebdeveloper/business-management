@@ -33,8 +33,8 @@ async function Content({ searchParams }: { searchParams: Promise<Record<string, 
   const { p, report: r } = await getDefaultedReport(await searchParams);
   const s = r.summary;
   const date = toISODate(p.date);
-  // everything below gross profit: freight, damaged or missing stock, expenses and staff
-  const costs = s.freight + s.stockLoss + s.expenses + s.staff;
+  // everything after the cost of goods: freight, damaged or missing stock, expenses and staff, less round-off income
+  const costs = s.freight + s.indirectCosts;
 
   return (
     <>

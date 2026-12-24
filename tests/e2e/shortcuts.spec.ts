@@ -24,10 +24,13 @@ test.describe("keyboard shortcuts", () => {
     await ready(page);
     await page.keyboard.press("F9");
     await expect(page.getByRole("dialog", { name: "New purchase entry" })).toBeVisible();
+    // shortcuts are ignored while a field has focus, so wait for the dialog to close first
     await page.keyboard.press("Escape");
+    await expect(page.getByRole("dialog")).toHaveCount(0);
     await page.keyboard.press("F6");
     await expect(page.getByRole("dialog", { name: "Payment received" })).toBeVisible();
     await page.keyboard.press("Escape");
+    await expect(page.getByRole("dialog")).toHaveCount(0);
     await page.keyboard.press("F5");
     await expect(page).toHaveURL(/\/payments\?new=payment/);
     await expect(page.getByRole("dialog", { name: "Payment made" })).toBeVisible();

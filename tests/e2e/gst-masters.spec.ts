@@ -65,7 +65,7 @@ test("a new product can be added from inside a sale and is picked at once", asyn
     await page.goto("/outgoing");
     await page.getByRole("button", { name: "New entry" }).click();
     const entry = page.getByRole("dialog").first();
-    await choose(page, entry.getByLabel("Client", { exact: true }), /Patel Fashion House/);
+    await choose(page, entry.getByLabel(/^Client\*?$/), /Patel Fashion House/);
     await choose(page, entry.getByLabel("Item 1"), "+ Add new product");
     const quick = page.locator("[data-quick-add]");
     await expect(quick).toBeVisible();
@@ -75,7 +75,7 @@ test("a new product can be added from inside a sale and is picked at once", asyn
     await quick.getByRole("button", { name: "Save and use" }).click();
     await expect(quick).toBeHidden();
     // the sale form is still open, with the client kept and the new product picked
-    await expect(entry.getByLabel("Client", { exact: true })).toContainText("Patel Fashion House");
+    await expect(entry.getByLabel(/^Client\*?$/)).toContainText("Patel Fashion House");
     await expect(entry.getByLabel("Item 1")).toContainText(name);
     await expect(entry.getByLabel("Rate 1")).toHaveValue("250");
     await entry.getByRole("button", { name: "Cancel" }).click();

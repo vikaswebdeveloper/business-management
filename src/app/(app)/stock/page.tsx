@@ -28,7 +28,8 @@ async function Content() {
   await fresh();
   await requireUser();
   const all = await getStock();
-  const rows = all.filter((r) => r.active || r.balance !== 0 || r.totalIn !== 0);
+  // services have no stock
+  const rows = all.filter((r) => !r.isService && (r.active || r.balance !== 0 || r.totalIn !== 0));
   const inStock = rows.filter((r) => r.balance > 0).length;
   const low = rows.filter((r) => r.isLow && r.active).length;
   const value = rows.reduce((s, r) => s + r.value, 0);

@@ -18,6 +18,8 @@ import {
   LayoutDashboard,
   LogOut,
   Landmark,
+  Scale,
+  ClipboardList,
   Mail,
   Menu,
   MessageSquare,
@@ -62,6 +64,8 @@ const ICONS: Record<string, LucideIcon> = {
   Users,
   TrendingUp,
   Landmark,
+  Scale,
+  ClipboardList,
   History,
   Settings,
 };

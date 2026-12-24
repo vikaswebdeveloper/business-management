@@ -2,9 +2,9 @@ import { expect, test } from "@playwright/test";
 import { STAFF_STATE, SHOP_STATE } from "./helpers";
 
 test.describe("short menu with tabs", () => {
-  test("the owner's menu has 13 entries in 4 groups", async ({ page }) => {
+  test("the owner's menu has 15 entries in 4 groups", async ({ page }) => {
     await page.goto("/dashboard");
-    await expect(page.locator("aside nav a")).toHaveText(["Dashboard", "Sales", "Purchases", "Payments", "Expenses", "Returns", "Products & stock", "Trips", "Clients & suppliers", "Staff", "Profit & Loss", "GST returns", "Settings"]);
+    await expect(page.locator("aside nav a")).toHaveText(["Dashboard", "Sales", "Purchases", "Payments", "Expenses", "Returns", "Products & stock", "Trips", "Clients & suppliers", "Staff", "Profit & Loss", "Books & balance sheet", "Reports", "GST returns", "Settings"]);
   });
 
   for (const [from, to, entry, tab] of [
@@ -26,7 +26,7 @@ test.describe("sales tabs", () => {
   test("Pending orders is a tab of Sales", async ({ page }) => {
     await page.goto("/outgoing");
     const tabs = page.locator("[data-section-tabs]");
-    await expect(tabs.getByRole("link")).toHaveText(["All sales", "Pending orders"]);
+    await expect(tabs.getByRole("link")).toHaveText(["All sales", "Pending orders", "Cancelled", "Quotations"]);
     await tabs.getByRole("link", { name: "Pending orders" }).click();
     await expect(page).toHaveURL(/\/outgoing\?status=PENDING$/);
     await expect(page.locator("aside nav a[aria-current=page]")).toHaveText("Sales");
@@ -64,8 +64,8 @@ test.describe("price list on WhatsApp", () => {
     for (let i = 0; i < n; i++) {
       const cells = rows.nth(i).locator("td");
       const name = (await cells.nth(0).innerText()).trim();
-      const sell = (await cells.nth(2).innerText()).trim();
-      const buy = (await cells.nth(3).innerText()).trim();
+      const sell = (await cells.nth(4).innerText()).trim();
+      const buy = (await cells.nth(5).innerText()).trim();
       expect(text).toContain(`${name}: ${sell}`);
       if (buy !== sell) expect(text).not.toContain(buy);
     }

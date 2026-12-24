@@ -146,6 +146,13 @@ export function QuickAddItem({
       <Field label="GST rate" htmlFor="f-gstRate">
         <FancySelect name="gstRate" options={RATE_OPTIONS} defaultValue="18" />
       </Field>
+      <label className="flex items-start gap-2 self-end pb-2 text-sm">
+        <input type="checkbox" name="isService" className="mt-0.5 size-4 accent-[var(--primary)]" />
+        <span>
+          This is a service
+          <span className="block text-xs text-muted-foreground">SAC code, no stock (for example freight or labour)</span>
+        </span>
+      </label>
     </QuickDialog>
   );
 }

@@ -18,9 +18,24 @@ export const SECTIONS = {
     { href: "/outgoing", label: "All sales" },
     { href: "/outgoing?status=PENDING", label: "Pending orders" },
     { href: "/outgoing?cancelled=1", label: "Cancelled" },
+    { href: "/quotations", label: "Quotations" },
+  ],
+  purchases: [
+    { href: "/incoming", label: "All purchases" },
+    { href: "/purchase-orders", label: "Purchase orders" },
+  ],
+  books: [
+    { href: "/books", label: "Accounts" },
+    { href: "/books/journal", label: "Journal vouchers" },
+    { href: "/books/trial-balance", label: "Trial balance" },
+    { href: "/books/balance-sheet", label: "Balance sheet" },
   ],
   settings: [
     { href: "/settings", label: "Settings" },
+    { href: "/settings/branches", label: "GSTINs" },
+    { href: "/settings/rates", label: "GST rate history" },
+    { href: "/settings/printing", label: "Printing" },
+    { href: "/settings/import", label: "Import and export" },
     { href: "/activity", label: "Activity log" },
   ],
 } as const;

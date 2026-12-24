@@ -95,12 +95,14 @@ export function dateOf(fd: FormData, key = "date"): Date {
   return d;
 }
 
-export type LineInput = { itemId: number; quantity: string; rate: string; amount: string };
+/** discountPct: percent off quantity x rate, before tax ("0" when none). amount: the line value after the discount. */
+export type LineInput = { itemId: number; quantity: string; rate: string; amount: string; discountPct?: string };
 
 export function parseLines(fd: FormData): LineInput[] {
   const ids = fd.getAll("line_itemId").map(String);
   const qtys = fd.getAll("line_quantity").map(String);
   const rates = fd.getAll("line_rate").map(String);
+  const discounts = fd.getAll("line_discount").map(String);
   if (ids.length > 50) throw new InputError("Too many rows (max 50)");
   const out: LineInput[] = [];
   for (let i = 0; i < ids.length; i++) {
@@ -117,7 +119,12 @@ export function parseLines(fd: FormData): LineInput[] {
     const r = Number(rRaw);
     if (!rRaw || !Number.isFinite(r) || r < 0) throw new InputError(`Row ${row}: rate must be a positive number`);
     if (r > MAX_AMOUNT) throw new InputError(`Row ${row}: rate is too large`);
-    out.push({ itemId, quantity: qRaw, rate: rRaw, amount: lineAmount(qRaw, rRaw) });
+    const dRaw = (discounts[i] ?? "").trim();
+    const dNum = dRaw === "" ? 0 : Number(dRaw);
+    if (!Number.isFinite(dNum) || dNum < 0 || dNum > 100) throw new InputError(`Row ${row}: discount must be between 0 and 100%`);
+    const discountPct = String(dNum);
+    const amount = dNum ? (Math.round(q * r * (1 - dNum / 100) * 100) / 100).toFixed(2) : lineAmount(qRaw, rRaw);
+    out.push({ itemId, quantity: qRaw, rate: rRaw, amount, discountPct });
   }
   if (!out.length) throw new InputError("Add at least one item");
   return out;

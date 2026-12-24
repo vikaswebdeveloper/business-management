@@ -4,9 +4,12 @@ import { PageHeader, Panel, TableWrap } from "@/components/layout/page";
 import { Loading } from "@/components/layout/loading";
 import { Segmented } from "@/components/layout/segmented";
 import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { addTax, buildGstr1, rateRows, ZERO, type GstDoc, type HsnRow, type Tax } from "@/lib/gst-math";
+import { addTax, buildGstr1, rateRows, withoutPayment, ZERO, type GstDoc, type HsnRow, type Tax } from "@/lib/gst-math";
 import { loadGst } from "@/lib/gst-reports";
-import { Downloads, GstTabs, Num, Period, TaxCells, TAX_HEADS, dateText, gstPage, one, periodQs, pos, type SP } from "../_parts/common";
+import { AdvanceTables } from "../_parts/advances-table";
+import { AmendmentPanels, amendmentCount } from "../_parts/amendments";
+import { amendmentsFor } from "@/lib/gst-round2";
+import { Downloads, GstTabs, Num, Period, TaxCells, taxHeads, dateText, gstPage, one, periodQs, pos, type SP } from "../_parts/common";
 
 export const metadata: Metadata = { title: "GSTR-1" };
 
@@ -18,8 +21,10 @@ const TABS = [
   { key: "cdnur", label: "Credit notes, unregistered (9B)" },
   { key: "exp", label: "Exports (6A)" },
   { key: "nil", label: "Nil, exempt, non-GST (8)" },
+  { key: "at", label: "Advances (11A, 11B)" },
   { key: "hsn", label: "HSN summary (12)" },
   { key: "docs", label: "Documents issued (13)" },
+  { key: "amend", label: "Amendments (9A, 9C)" },
 ] as const;
 
 export default function Page({ searchParams }: PageProps<"/gst/gstr1">) {
@@ -37,7 +42,7 @@ function Heads({ first }: { first: string[] }) {
         {first.map((h) => (
           <TableHead key={h}>{h}</TableHead>
         ))}
-        {TAX_HEADS.map((h) => (
+        {taxHeads().map((h) => (
           <TableHead key={h} className="text-right">
             {h}
           </TableHead>
@@ -63,9 +68,10 @@ function Total({ span, t }: { span: number; t: Tax }) {
 const sum = (rows: Tax[]) => rows.reduce((s, r) => addTax(s, r), ZERO);
 
 /** Invoice-wise table: one row per invoice and rate, like the portal. */
-function DocTable({ docs, withGstin, label }: { docs: GstDoc[]; withGstin: boolean; label: string }) {
+function DocTable({ docs, withGstin, label, extra }: { docs: GstDoc[]; withGstin: boolean; label: string; extra?: "notes" | "zeroRated" }) {
   const rows = docs.flatMap((d) => rateRows(d).map((r, i) => ({ d, r, first: i === 0 })));
-  const first = [...(withGstin ? ["GSTIN", "Party"] : ["Party"]), label, "Date", "Value", "Place of supply", "Rate"];
+  const extraHead = extra === "notes" ? ["Against invoice"] : extra === "zeroRated" ? ["Type"] : [];
+  const first = [...(withGstin ? ["GSTIN", "Party"] : ["Party"]), label, ...extraHead, "Date", "Value", "Place of supply", "Rate"];
   return (
     <TableWrap>
       <Table data-gst-table>
@@ -83,6 +89,12 @@ function DocTable({ docs, withGstin, label }: { docs: GstDoc[]; withGstin: boole
               {withGstin && <TableCell className="font-mono text-xs">{f ? d.gstin : ""}</TableCell>}
               <TableCell>{f ? d.partyName : ""}</TableCell>
               <TableCell>{f ? d.no : ""}</TableCell>
+              {extra === "notes" && (
+                <TableCell className="whitespace-nowrap" data-original-invoice>
+                  {f && d.refNo ? `${d.refNo}${d.refDate ? `, ${dateText(d.refDate)}` : ""}${d.reasonCode ? ` (reason ${d.reasonCode})` : ""}` : ""}
+                </TableCell>
+              )}
+              {extra === "zeroRated" && <TableCell className="whitespace-nowrap">{f ? (withoutPayment(d) ? "Without IGST (LUT)" : "With IGST") : ""}</TableCell>}
               <TableCell className="whitespace-nowrap">{f ? dateText(d.date) : ""}</TableCell>
               {f ? <Num v={d.total} /> : <TableCell />}
               <TableCell className="whitespace-nowrap">{f ? pos(d.pos) : ""}</TableCell>
@@ -133,8 +145,8 @@ function HsnTable({ rows, title }: { rows: HsnRow[]; title: string }) {
 async function Content({ searchParams }: { searchParams: Promise<SP> }) {
   const { sp, period, ctx, today, composition } = await gstPage(searchParams);
   const tab = TABS.find((t) => t.key === one(sp, "t"))?.key ?? "b2b";
-  const data = await loadGst(period);
-  const g = buildGstr1(data.sales, data.creditNotes, ctx.sellerState, data.cancelledInvoices);
+  const [data, am] = await Promise.all([loadGst(period), amendmentsFor(period)]);
+  const g = buildGstr1(data.sales, data.creditNotes, ctx.sellerState, data.cancelledInvoices, data.advances);
   const count: Record<string, number> = {
     b2b: g.b2b.length,
     b2cl: g.b2cl.length,
@@ -143,8 +155,10 @@ async function Content({ searchParams }: { searchParams: Promise<SP> }) {
     cdnur: g.cdnur.length,
     exp: g.exp.length,
     nil: g.nil.length,
+    at: (g.at?.length ?? 0) + (g.atadj?.length ?? 0),
     hsn: g.hsnB2b.length + g.hsnB2c.length,
     docs: g.docs.length,
+    amend: amendmentCount(am),
   };
 
   return (
@@ -203,17 +217,17 @@ async function Content({ searchParams }: { searchParams: Promise<SP> }) {
       )}
       {tab === "cdnr" && (
         <Panel title="Credit notes to registered buyers (9B)" description="Returns from clients who have a GSTIN">
-          <DocTable docs={g.cdnr} withGstin label="Note no." />
+          <DocTable docs={g.cdnr} withGstin label="Note no." extra="notes" />
         </Panel>
       )}
       {tab === "cdnur" && (
         <Panel title="Credit notes to unregistered buyers (9B)" description="Only for B2C large invoices and exports; smaller ones reduce table 7">
-          <DocTable docs={g.cdnur} withGstin={false} label="Note no." />
+          <DocTable docs={g.cdnur} withGstin={false} label="Note no." extra="notes" />
         </Panel>
       )}
       {tab === "exp" && (
         <Panel title="Exports (6A)" description="Sales to parties abroad, with or without payment of IGST">
-          <DocTable docs={g.exp} withGstin={false} label="Invoice no." />
+          <DocTable docs={g.exp} withGstin={false} label="Invoice no." extra="zeroRated" />
         </Panel>
       )}
       {tab === "nil" && (
@@ -252,6 +266,8 @@ async function Content({ searchParams }: { searchParams: Promise<SP> }) {
           </TableWrap>
         </Panel>
       )}
+      {tab === "amend" && <AmendmentPanels am={am} />}
+      {tab === "at" && <AdvanceTables at={g.at ?? []} atadj={g.atadj ?? []} />}
       {tab === "hsn" && (
         <>
           <HsnTable rows={g.hsnB2b} title="HSN summary: sales to registered buyers (12, B2B)" />

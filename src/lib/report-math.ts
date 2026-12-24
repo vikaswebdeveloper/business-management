@@ -84,6 +84,8 @@ export type AgeBuckets = {
   total: number;
   advance: number;
   oldestOverdueDays: number;
+  /** date of the oldest bill not yet fully paid (null when nothing is due) */
+  oldestUnpaid?: Date | null;
 };
 
 /**
@@ -100,6 +102,7 @@ export function ageBills(
   let credit = toPaise(credits);
   const b = { notDue: 0, d1_30: 0, d31_60: 0, d61_90: 0, d90plus: 0 };
   let oldest = 0;
+  let oldestUnpaid: Date | null = null;
   for (const bill of sorted) {
     let amt = toPaise(bill.amount);
     if (amt <= 0) {
@@ -110,6 +113,7 @@ export function ageBills(
     credit -= used;
     amt -= used;
     if (amt <= 0) continue;
+    oldestUnpaid ??= bill.date;
     const overdue = daysBetween(bill.date, asOf) - creditDays;
     if (overdue <= 0) b.notDue += amt;
     else {
@@ -131,52 +135,158 @@ export function ageBills(
     total: n(total),
     advance: n(credit),
     oldestOverdueDays: oldest,
+    oldestUnpaid,
   };
 }
 
-// ------------------------------------------------------------------ cost of goods sold
+// ------------------------------------------------------------------ stock valuation and cost of goods sold
 
-export type CostBasis = { itemId: number; fallback: number };
-export type Bought = { itemId: number; qty: number; amount: number };
-
-/**
- * Weighted average purchase cost of each item: everything paid for it divided by everything bought.
- * An item that was never bought uses its purchase price from the price list (`fallback`).
- */
-export function averageCosts(items: CostBasis[], bought: Bought[]): Map<number, number> {
-  const b = new Map(bought.map((x) => [x.itemId, x]));
-  const out = new Map<number, number>();
-  for (const it of items) {
-    const row = b.get(it.itemId);
-    out.set(it.itemId, row && row.qty > 0 ? row.amount / row.qty : it.fallback);
-  }
-  return out;
-}
-
-export type QtyMoves = {
-  /** quantity sold to clients */
-  sold: { itemId: number; qty: number }[];
-  /** quantity clients sent back (goes back into stock, so it was not really sold) */
-  returnedByClients: { itemId: number; qty: number }[];
-  /** stock adjustments, signed: damage and shortage are negative, excess found is positive */
-  adjusted: { itemId: number; qty: number }[];
+/** An item as the stock valuation needs it. */
+export type StockItem = {
+  itemId: number;
+  /** stock and its cost before the first entry; never profit */
+  openingQty: number;
+  openingValue: number;
+  /** cost per unit used until the item is first bought: its purchase price without GST */
+  fallback: number;
+  /** services have no stock and no cost of goods sold */
+  isService?: boolean;
 };
 
 /**
- * Cost of goods sold and stock loss, valued at average purchase cost.
- *  - cogs: what the goods that left through sales cost to buy (less what clients returned)
- *  - stockLoss: what damaged or missing goods cost, less extra goods found (negative = gain)
- * Rounded to paise.
+ * Every stock movement. Purchases and returns to suppliers carry their cost (value); every other movement is valued
+ * at the moving average cost at that moment.
+ *  - PURCHASE: goods bought (value: the taxable value, plus GST that cannot be claimed back)
+ *  - PURCHASE_RETURN: goods sent back to a supplier (value: what the supplier credits, without GST)
+ *  - SALE: goods sold
+ *  - CLIENT_RETURN: goods a client sent back
+ *  - ADJUST: signed stock adjustment (damage and shortage negative, excess found positive)
  */
-export function costOfSales(cost: Map<number, number>, m: QtyMoves): { cogs: number; stockLoss: number } {
-  const at = (id: number) => cost.get(id) ?? 0;
+export type StockEvent =
+  | { kind: "PURCHASE" | "PURCHASE_RETURN"; itemId: number; date: Date; qty: number; value: number; seq?: number }
+  | { kind: "SALE" | "CLIENT_RETURN" | "ADJUST"; itemId: number; date: Date; qty: number; seq?: number };
+
+/** A movement with what it did to the value of stock (signed: positive adds value). */
+export type ValuedEvent = { kind: StockEvent["kind"]; itemId: number; date: Date; qty: number; delta: number };
+
+export type ItemState = { qty: number; value: number; avg: number };
+
+export type StockValuation = {
+  /** value of all opening stock */
+  base: number;
+  /** every movement in date order, with its effect on stock value */
+  valued: ValuedEvent[];
+  /** stock of every item after the last movement */
+  final: Map<number, ItemState>;
+};
+
+// within one day goods come in before they go out, so a sale on the day of the purchase uses the new cost
+const DAY_ORDER: Record<StockEvent["kind"], number> = { PURCHASE: 0, PURCHASE_RETURN: 1, CLIENT_RETURN: 2, ADJUST: 3, SALE: 4 };
+
+/**
+ * Moving weighted average cost, in date order. The cost of every movement depends only on what happened before it,
+ * so the figures of a closed month never change when later purchases are entered, and months add up to the period.
+ * Stock value always balances: closing = opening + purchases - cost of goods sold - stock lost.
+ */
+export function valueStock(items: StockItem[], events: StockEvent[]): StockValuation {
+  const state = new Map<number, ItemState>();
+  let base = 0;
+  for (const it of items) {
+    if (it.isService) continue;
+    const qty = it.openingQty;
+    // opening stock without a value is valued at the purchase price
+    const value = qty > 0 ? (it.openingValue > 0 ? it.openingValue : qty * it.fallback) : 0;
+    state.set(it.itemId, { qty, value, avg: qty > 0 ? value / qty : it.fallback });
+    base += value;
+  }
+  const sorted = events
+    .filter((e) => state.has(e.itemId))
+    .map((e, i) => ({ e, i }))
+    .sort((a, b) => a.e.date.getTime() - b.e.date.getTime() || DAY_ORDER[a.e.kind] - DAY_ORDER[b.e.kind] || (a.e.seq ?? 0) - (b.e.seq ?? 0) || a.i - b.i)
+    .map((x) => x.e);
+  const valued: ValuedEvent[] = [];
+  for (const e of sorted) {
+    const st = state.get(e.itemId)!;
+    let delta: number;
+    switch (e.kind) {
+      case "PURCHASE":
+        delta = e.value;
+        st.qty += e.qty;
+        break;
+      case "PURCHASE_RETURN":
+        delta = -e.value;
+        st.qty -= e.qty;
+        break;
+      case "SALE":
+        delta = -e.qty * st.avg;
+        st.qty -= e.qty;
+        break;
+      case "CLIENT_RETURN":
+      case "ADJUST":
+        delta = e.qty * st.avg;
+        st.qty += e.qty;
+        break;
+    }
+    st.value += delta;
+    // the average only changes while there is stock; selling more than is on hand keeps the last cost
+    if (st.qty > 1e-9) st.avg = st.value / st.qty;
+    valued.push({ kind: e.kind, itemId: e.itemId, date: e.date, qty: e.qty, delta });
+  }
+  return { base, valued, final: state };
+}
+
+export type StockFigures = {
+  /** value of stock at the start of the period */
+  openingStock: number;
+  /** goods bought in the period at cost, less returns to suppliers */
+  purchases: number;
+  /** what the goods sold in the period cost (less goods clients sent back) */
+  cogs: number;
+  /** cost of damaged or missing stock, less extra stock found (negative = gain) */
+  stockLoss: number;
+  /** value of stock at the end of the period */
+  closingStock: number;
+};
+
+const r2 = (n: number) => Math.round(n * 100) / 100 + 0;
+
+/** Trading figures for a period from a stock valuation, rounded to paise. */
+export function stockFigures(v: StockValuation, r: { from: Date; to: Date }): StockFigures {
+  const from = r.from.getTime();
+  const to = r.to.getTime();
+  let opening = v.base;
+  let purchases = 0;
   let cogs = 0;
-  for (const s of m.sold) cogs += s.qty * at(s.itemId);
-  for (const r of m.returnedByClients) cogs -= r.qty * at(r.itemId);
   let stockLoss = 0;
-  for (const a of m.adjusted) stockLoss -= a.qty * at(a.itemId);
-  const r2 = (n: number) => Math.round(n * 100) / 100 + 0;
-  return { cogs: r2(cogs), stockLoss: r2(stockLoss) };
+  for (const e of v.valued) {
+    const t = e.date.getTime();
+    if (t > to) break;
+    if (t < from) {
+      opening += e.delta;
+      continue;
+    }
+    if (e.kind === "PURCHASE" || e.kind === "PURCHASE_RETURN") purchases += e.delta;
+    else if (e.kind === "ADJUST") stockLoss -= e.delta;
+    else cogs -= e.delta;
+  }
+  const f = { openingStock: r2(opening), purchases: r2(purchases), cogs: r2(cogs), stockLoss: r2(stockLoss) };
+  // closing stock from the rounded figures, so the printed trading account always balances to the paisa
+  return { ...f, closingStock: r2(f.openingStock + f.purchases - f.cogs - f.stockLoss) };
+}
+
+/** Purchase price without GST, for valuing an item before it is first bought. */
+export function costWithoutTax(it: { purchaseRate: number; gstRate: number; cessRate: number; rateIncludesTax: boolean; taxability?: string }): number {
+  if (!it.rateIncludesTax || (it.taxability ?? "TAXABLE") !== "TAXABLE") return it.purchaseRate;
+  const pct = it.gstRate + it.cessRate;
+  return pct > 0 ? it.purchaseRate / (1 + pct / 100) : it.purchaseRate;
+}
+
+/**
+ * Round-off as income (positive) or expense (negative). Bills are rounded to whole rupees; the party owes the rounded
+ * amount, so the difference is income on sales and supplier credits, and an expense on purchases and client credits.
+ */
+export function netRoundOff(x: { sales: number; purchases: number; clientNotes: number; supplierNotes: number }): number {
+  return r2(x.sales - x.purchases - x.clientNotes + x.supplierNotes);
 }
 
 /**

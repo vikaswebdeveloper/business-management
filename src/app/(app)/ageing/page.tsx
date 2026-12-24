@@ -6,7 +6,7 @@ import { fresh } from "@/lib/request";
 import { fmtDate, todayDate } from "@/lib/dates";
 import { paginate } from "@/lib/paginate";
 import { getAgeing, getBusiness } from "@/lib/queries";
-import { fillTemplate } from "@/lib/whatsapp";
+import { reminderText } from "@/lib/whatsapp";
 import { money } from "@/lib/money";
 import { buildHref } from "@/lib/url";
 import { PageHeader, Panel, EmptyRow, TableWrap } from "@/components/layout/page";
@@ -156,12 +156,13 @@ async function Content({ searchParams }: { searchParams: Promise<Record<string, 
                     {isClient && (
                       <WhatsAppIcon
                         phone={r.phone}
-                        text={fillTemplate(business.whatsappTemplate, {
+                        text={reminderText(business.whatsappTemplate, {
                           name: r.name,
                           amount: money(r.total),
                           overdue: money(r.d1_30 + r.d31_60 + r.d61_90 + r.d90plus),
                           business: business.businessName,
                           date: fmtDate(today),
+                          oldest: r.oldestUnpaid ? fmtDate(r.oldestUnpaid) : null,
                         })}
                       />
                     )}

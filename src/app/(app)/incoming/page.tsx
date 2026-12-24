@@ -19,6 +19,7 @@ import { locationFilter } from "@/lib/location";
 import { Pagination } from "@/components/layout/pagination";
 import { Loading } from "@/components/layout/loading";
 import { EntryDialog } from "@/components/forms/entry-dialog";
+import { SectionTabs } from "@/components/layout/section-tabs";
 import { IncomingFields } from "@/components/forms/entity-fields";
 import { DeleteButton, EditLink, PrintLink } from "@/components/forms/row-actions";
 import { BarTrend } from "@/components/charts/charts";
@@ -82,6 +83,7 @@ async function Content({ searchParams }: { searchParams: Promise<Record<string, 
 
   return (
     <>
+      <SectionTabs section="purchases" active="/incoming" />
       <PageHeader title="Purchases" description="Goods received from suppliers in other states. Every entry adds to stock and to the supplier's khata.">
         <DateRangeFilter from={toISODate(range.from)} to={toISODate(range.to)} today={todayIso} />
         <EntryDialog title="New purchase entry" triggerLabel="New entry" action={saveIncoming} wide shortcut="purchase">

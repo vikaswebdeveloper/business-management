@@ -5,7 +5,9 @@ import { Loading } from "@/components/layout/loading";
 import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { addTax, buildGstr3b, ZERO, type Heads, type Tax } from "@/lib/gst-math";
 import { loadGst } from "@/lib/gst-reports";
-import { Downloads, GstTabs, Num, Period, TaxCells, TAX_HEADS, gstPage, m2, pos, type SP } from "../_parts/common";
+import { applyItcAdjustments } from "@/lib/gst-itc";
+import { itcAdjustments } from "@/lib/gst-round2";
+import { Downloads, GstTabs, Num, Period, TaxCells, sgstName, taxHeads, gstPage, m2, pos, type SP } from "../_parts/common";
 
 export const metadata: Metadata = { title: "GSTR-3B" };
 
@@ -24,7 +26,7 @@ function TaxTable({ rows, total }: { rows: { label: string; t: Tax }[]; total?: 
         <TableHeader>
           <TableRow>
             <TableHead>Nature of supplies</TableHead>
-            {TAX_HEADS.map((h) => (
+            {taxHeads().map((h) => (
               <TableHead key={h} className="text-right">
                 {h}
               </TableHead>
@@ -52,14 +54,15 @@ function TaxTable({ rows, total }: { rows: { label: string; t: Tax }[]; total?: 
   );
 }
 
-const HEAD_NAME: Record<keyof Heads, string> = { i: "IGST", c: "CGST", s: "SGST", cs: "Cess" };
+const headName = (k: keyof Heads) => ({ i: "IGST", c: "CGST", s: sgstName(), cs: "Cess" })[k];
 const KEYS: (keyof Heads)[] = ["i", "c", "s", "cs"];
 
 async function Content({ searchParams }: { searchParams: Promise<SP> }) {
   const { period, ctx, today, composition } = await gstPage(searchParams);
-  const data = await loadGst(period);
-  const r = buildGstr3b(data, ctx.sellerState);
-  const itcAvl = addTax(addTax(r.itcImport, r.itcReverse), r.itcOther);
+  const [data, adj] = await Promise.all([loadGst(period), itcAdjustments(period)]);
+  // credit reversed under rules 37, 42 and 43 and reclaimed later (recorded on the Credit reversals page)
+  const r = applyItcAdjustments(buildGstr3b(data, ctx.sellerState), adj);
+  const itcAvl = addTax(addTax(addTax(r.itcImport, r.itcImportServices), r.itcReverse), r.itcOther);
   const so = r.setOff;
   const usedBy = (from: keyof Heads, to: keyof Heads) => so.used.find((u) => u.from === from && u.to === to)?.amount ?? 0;
 
@@ -127,13 +130,20 @@ async function Content({ searchParams }: { searchParams: Promise<SP> }) {
         <TaxTable
           rows={[
             { label: "(A)(1) Import of goods", t: r.itcImport },
+            { label: "(A)(2) Import of services", t: r.itcImportServices },
             { label: "(A)(3) Inward supplies liable to reverse charge", t: r.itcReverse },
             { label: "(A)(5) All other ITC (purchases and expenses, less debit notes)", t: r.itcOther },
-            { label: "(B)(1) ITC reversed: not eligible (section 17(5))", t: { ...ZERO, iamt: -r.itcReversed.iamt, camt: -r.itcReversed.camt, samt: -r.itcReversed.samt, csamt: -r.itcReversed.csamt } },
+            { label: "(B)(1) ITC reversed: rules 38, 42, 43 and section 17(5)", t: { ...ZERO, iamt: -r.itcReversed.iamt, camt: -r.itcReversed.camt, samt: -r.itcReversed.samt, csamt: -r.itcReversed.csamt } },
+            { label: "(B)(2) ITC reversed: others (supplier not paid in 180 days)", t: { ...ZERO, iamt: -r.itcReversedOthers.iamt, camt: -r.itcReversedOthers.camt, samt: -r.itcReversedOthers.samt, csamt: -r.itcReversedOthers.csamt } },
           ]}
-          total={addTax(itcAvl, r.itcReversed, -1)}
+          total={addTax(addTax(itcAvl, r.itcReversed, -1), r.itcReversedOthers, -1)}
         />
         <p className="mt-2 text-xs text-muted-foreground">(C) Net ITC available is the total row: {m2(r.itcNet.iamt + r.itcNet.camt + r.itcNet.samt + r.itcNet.csamt)}.</p>
+        {r.itcReclaimed.iamt + r.itcReclaimed.camt + r.itcReclaimed.samt + r.itcReclaimed.csamt > 0 && (
+          <p className="mt-1 text-xs text-muted-foreground" data-itc-reclaimed>
+            (D)(1) ITC reclaimed after paying suppliers, reversed earlier under (B)(2): {m2(r.itcReclaimed.iamt + r.itcReclaimed.camt + r.itcReclaimed.samt + r.itcReclaimed.csamt)} (included in (A)(5)).
+          </p>
+        )}
       </Panel>
 
       <Panel title="5 Values of exempt, nil rated and non-GST inward supplies" className="mb-5">
@@ -171,7 +181,7 @@ async function Content({ searchParams }: { searchParams: Promise<SP> }) {
                 <TableHead className="text-right">Tax payable</TableHead>
                 <TableHead className="text-right">Paid by IGST credit</TableHead>
                 <TableHead className="text-right">Paid by CGST credit</TableHead>
-                <TableHead className="text-right">Paid by SGST credit</TableHead>
+                <TableHead className="text-right">Paid by {sgstName()} credit</TableHead>
                 <TableHead className="text-right">Paid by cess credit</TableHead>
                 <TableHead className="text-right">Paid in cash</TableHead>
               </TableRow>
@@ -179,7 +189,7 @@ async function Content({ searchParams }: { searchParams: Promise<SP> }) {
             <TableBody>
               {KEYS.map((k) => (
                 <TableRow key={k}>
-                  <TableCell>{HEAD_NAME[k]}</TableCell>
+                  <TableCell>{headName(k)}</TableCell>
                   <Num v={so.liability[k]} />
                   <Num v={usedBy("i", k)} />
                   <Num v={usedBy("c", k)} />
@@ -203,7 +213,7 @@ async function Content({ searchParams }: { searchParams: Promise<SP> }) {
           </Table>
         </TableWrap>
         <p className="mt-3 text-sm text-muted-foreground">
-          Credit left to carry forward: IGST {m2(so.balance.i)}, CGST {m2(so.balance.c)}, SGST {m2(so.balance.s)}, cess {m2(so.balance.cs)}.
+          Credit left to carry forward: IGST {m2(so.balance.i)}, CGST {m2(so.balance.c)}, {sgstName()} {m2(so.balance.s)}, cess {m2(so.balance.cs)}.
         </p>
       </Panel>
     </div>

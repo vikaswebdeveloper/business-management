@@ -25,7 +25,7 @@ test("client return raises stock and lowers the balance", async ({ page }) => {
   await page.goto("/returns");
   await page.getByRole("button", { name: "Client return" }).click();
   const dialog = page.getByRole("dialog");
-  await choose(page, dialog.getByLabel("Client", { exact: true }), /Patel Fashion House/);
+  await choose(page, dialog.getByLabel(/^Client\*?$/), /Patel Fashion House/);
   await choose(page, dialog.getByLabel("Item 1"), "Packing Cartons");
   await dialog.getByLabel("Quantity 1").fill("10");
   await dialog.getByRole("button", { name: "Save" }).click();

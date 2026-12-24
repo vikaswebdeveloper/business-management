@@ -62,3 +62,32 @@ describe("CGST and SGST", () => {
     expect(b.cgst).toBe(2.5);
   });
 });
+
+describe("discount, cess per unit, LUT and reverse charge", () => {
+  const ctx = { scheme: "REGULAR" as const, sellerState: "24", placeOfSupply: "24" };
+  it("takes the discount off before tax", () => {
+    const b = taxBill([{ quantity: 10, rate: 100, gstRate: 18, discountPct: 10 }], ctx);
+    expect(b).toMatchObject({ taxable: 900, cgst: 81, sgst: 81, total: 1062 });
+  });
+  it("with a tax-inclusive rate the discount comes off first, then the tax is taken out", () => {
+    const b = taxBill([{ quantity: 1, rate: 236, gstRate: 18, rateIncludesTax: true, discountPct: 50 }], ctx);
+    expect(b.taxable).toBe(100);
+    expect(b.total).toBe(118);
+  });
+  it("adds cess per unit on top of the cess percent", () => {
+    const b = taxBill([{ quantity: 10, rate: 100, gstRate: 28, cessRate: 5, cessPerUnit: 2 }], ctx);
+    expect(b.cess).toBe(70); // 5% of 1000 + 10 x 2
+    expect(b.total).toBe(1000 + 280 + 70);
+  });
+  it("an export under LUT carries no tax but stays inter-state", () => {
+    const b = taxBill([{ quantity: 10, rate: 100, gstRate: 18, cessRate: 1 }], { ...ctx, sellerState: "24", placeOfSupply: "96", lut: true });
+    expect(b).toMatchObject({ taxable: 1000, igst: 0, cgst: 0, cess: 0, total: 1000, interState: true, chargesTax: true });
+  });
+  it("under reverse charge the bill is for the taxable value, the tax is still worked out", () => {
+    const b = taxBill([{ quantity: 3, rate: 33.33, gstRate: 5 }], { ...ctx, reverseCharge: true });
+    expect(b.cgst).toBe(2.5);
+    expect(b.payable).toBe(100);
+    expect(b.payableRoundOff).toBe(0.01);
+    expect(taxBill([{ quantity: 1, rate: 1000, gstRate: 18 }], ctx).payable).toBe(1180);
+  });
+});

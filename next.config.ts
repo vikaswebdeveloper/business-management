@@ -35,6 +35,10 @@ const securityHeaders = [
 const nextConfig: NextConfig = {
   cacheComponents: true,
   partialPrefetching: true,
+  experimental: {
+    // Excel and CSV imports (Settings, Import and export) send the file to a server action; files are capped at 4 MB
+    serverActions: { bodySizeLimit: "5mb" },
+  },
   poweredByHeader: false,
   reactStrictMode: true,
   async redirects() {

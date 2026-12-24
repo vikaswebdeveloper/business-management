@@ -50,7 +50,7 @@ async function Content({ searchParams }: { searchParams: Promise<Record<string, 
           {box("Sales", s.sales)}
           {box("Cost of goods sold", s.cogs)}
           {box("Gross profit", s.grossProfit)}
-          {box("Running costs", s.freight + s.stockLoss + s.expenses + s.staff)}
+          {box("Running costs", s.indirectCosts)}
           {box("Net profit", s.netProfit)}
           {box("Purchases", s.purchases)}
           {box("Cash received", r.payIn.total)}

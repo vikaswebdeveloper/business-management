@@ -6,7 +6,7 @@ import { Segmented } from "@/components/layout/segmented";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { kindLabel, partyRegister, taxRegister, type PartyGstRow } from "@/lib/gst-math";
 import { loadGst } from "@/lib/gst-reports";
-import { Downloads, GstTabs, Num, Period, TaxCells, TAX_HEADS, dateText, gstPage, one, periodQs, type SP } from "../_parts/common";
+import { Downloads, GstTabs, Num, Period, TaxCells, taxHeads, dateText, gstPage, one, periodQs, type SP } from "../_parts/common";
 
 export const metadata: Metadata = { title: "GST tax registers" };
 
@@ -27,7 +27,7 @@ function PartyTable({ rows }: { rows: PartyGstRow[] }) {
             <TableHead>Party</TableHead>
             <TableHead>GSTIN</TableHead>
             <TableHead className="text-right">Documents</TableHead>
-            {TAX_HEADS.map((h) => (
+            {taxHeads().map((h) => (
               <TableHead key={h} className="text-right">
                 {h}
               </TableHead>

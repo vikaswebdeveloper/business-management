@@ -10,7 +10,11 @@ import { paginate } from "@/lib/paginate";
 import { getBusiness, getStatement } from "@/lib/queries";
 import { getStatementGoods } from "@/lib/statement-goods";
 import { shortParticulars } from "@/lib/statement-particulars";
-import { fillTemplate } from "@/lib/whatsapp";
+import { reminderText } from "@/lib/whatsapp";
+import { db } from "@/lib/db";
+import { ageBills } from "@/lib/report-math";
+import { SHARE_LINKS_KEY, saleShareText, shareLinksOn } from "@/lib/share-link-server";
+import { ShareInvoiceIcon } from "@/components/share/share-invoice";
 import { money } from "@/lib/money";
 import { PageHeader, Panel, Kpi, KpiGrid, EmptyRow, TableWrap } from "@/components/layout/page";
 import { Pagination } from "@/components/layout/pagination";
@@ -41,15 +45,18 @@ async function Content({
   await fresh();
   const { id } = await params;
   const sp = await searchParams;
-  await requireOwner();
+  const user = await requireOwner();
   const partyId = Number.parseInt(id, 10);
   if (!Number.isFinite(partyId)) notFound();
-  const [st, business, clientGoods, supplierGoods] = await Promise.all([
+  const [st, business, clientGoods, supplierGoods, sales, linkSetting] = await Promise.all([
     getStatement(partyId),
     getBusiness(),
     // the party's type is not known yet: fetch the goods of both sides at once rather than one after the other
     getStatementGoods(partyId, true),
     getStatementGoods(partyId, false),
+    // invoice numbers of the client's sales, for sharing a bill on WhatsApp
+    db.outgoing.findMany({ where: { partyId }, select: { id: true, invoiceNo: true, challanNo: true, date: true, amount: true, tcs: true } }),
+    db.setting.findFirst({ where: { key: SHARE_LINKS_KEY } }),
   ]);
   if (!st) notFound();
   const { party, isClient } = st;
@@ -57,12 +64,26 @@ async function Content({
   const newestFirst = [...st.entries].reverse();
   const { rows, info } = paginate(newestFirst, sp);
   const showOpening = info.page === info.pages;
-  const wa = fillTemplate(business.whatsappTemplate, {
+  // the oldest bill not yet paid, paying off the oldest bills first
+  const oldest = ageBills(
+    [...(st.opening > 0 ? [{ date: party.createdAt, amount: st.opening }] : []), ...st.entries.map((e) => ({ date: e.date, amount: e.debit - e.credit }))],
+    st.opening < 0 ? -st.opening : 0,
+    party.creditDays,
+    todayDate(),
+  ).oldestUnpaid;
+  const wa = reminderText(business.whatsappTemplate, {
     name: party.name,
     amount: money(st.balance),
     business: business.businessName,
     date: fmtDate(todayDate()),
+    oldest: oldest ? fmtDate(oldest) : null,
   });
+  const saleById = new Map(sales.map((o) => [o.id, o]));
+  const share = { id: user.business!.id, name: business.businessName, linksOn: shareLinksOn(linkSetting?.value) };
+  const shareFor = (key: string) => {
+    const sale = isClient && key.startsWith("b") ? saleById.get(Number(key.slice(1))) : undefined;
+    return sale ? <ShareInvoiceIcon phone={party.phone} text={saleShareText({ ...sale, party }, share)} /> : null;
+  };
 
   const kindBadge = (k: string) =>
     k === "BILL" ? (
@@ -112,7 +133,12 @@ async function Content({
               {rows.map((e) => (
                 <TableRow key={e.key}>
                   <TableCell className="tabular-nums">{fmtDate(e.date)}</TableCell>
-                  <TableCell>{kindBadge(e.kind)}</TableCell>
+                  <TableCell>
+                    <div className="flex items-center gap-1">
+                      {kindBadge(e.kind)}
+                      {shareFor(e.key)}
+                    </div>
+                  </TableCell>
                   <TableCell
                     className={cn("max-w-md whitespace-normal", e.kind === "BOUNCED" && "text-muted-foreground line-through")}
                     title={[e.ref, e.details].filter(Boolean).join(" - ")}

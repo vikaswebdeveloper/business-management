@@ -4,6 +4,11 @@ import type { PrismaClient } from "../generated/prisma/client";
 /** Models that carry a businessId column. */
 export const DIRECT_MODELS = new Set([
   "Option",
+  "GstFiling",
+  "LedgerAccount",
+  "Journal",
+  "Branch",
+  "Order",
   "Item",
   "Party",
   "Staff",
@@ -23,6 +28,8 @@ export const LINE_MODELS: Record<string, string> = {
   IncomingLine: "incoming",
   OutgoingLine: "outgoing",
   ReturnLine: "returnDoc",
+  ItemRate: "item",
+  OrderLine: "order",
 };
 
 export class NoBusinessError extends Error {
@@ -69,6 +76,10 @@ export function withCancelled<W extends object>(where: W) {
   return { AND: [where, { OR: [{ cancelled: true }, { cancelled: false }] }] };
 }
 const mentionsCancelled = (where: unknown) => JSON.stringify(where ?? {}).includes("\"cancelled\"");
+// Job work (src/lib/job-work.ts): goods sent to a job worker on a challan (Outgoing.jobWork) and received back
+// (Incoming.jobWorkOutgoingId) are no sale or purchase, so reads hide them unless the where names the field.
+const mentionsJobWork = (where: unknown) => JSON.stringify(where ?? {}).includes("\"jobWork\"");
+const mentionsJobWorkReturn = (where: unknown) => JSON.stringify(where ?? {}).includes("\"jobWorkOutgoingId\"");
 
 type Args = Record<string, unknown> & { where?: Record<string, unknown>; data?: unknown; create?: Record<string, unknown> };
 
@@ -94,6 +105,8 @@ export function scopeTo(client: PrismaClient, resolve: () => Promise<number>, ca
             const businessId = await resolve();
             if (WHERE_OPS.has(operation)) a.where = { ...(a.where ?? {}), businessId };
             if (model === "Outgoing" && READ_OPS.has(operation) && !mentionsCancelled(args && (args as Args).where)) a.where = { ...a.where, cancelled: false };
+            if (model === "Outgoing" && READ_OPS.has(operation) && !mentionsJobWork(args && (args as Args).where)) a.where = { ...a.where, jobWork: false };
+            if (model === "Incoming" && READ_OPS.has(operation) && !mentionsJobWorkReturn(args && (args as Args).where)) a.where = { ...a.where, jobWorkOutgoingId: null };
             if (operation === "create") a.data = { ...(a.data as object), businessId };
             if (operation === "createMany" || operation === "createManyAndReturn") {
               a.data = Array.isArray(a.data) ? a.data.map((r) => ({ ...r, businessId })) : { ...(a.data as object), businessId };
@@ -104,8 +117,12 @@ export function scopeTo(client: PrismaClient, resolve: () => Promise<number>, ca
           const parent = LINE_MODELS[model];
           if (parent && WHERE_OPS.has(operation)) {
             const businessId = await resolve();
-            const hideCancelled = model === "OutgoingLine" && READ_OPS.has(operation) && !mentionsCancelled(a.where);
-            a.where = { AND: [a.where ?? {}, { [parent]: hideCancelled ? { businessId, cancelled: false } : { businessId } }] };
+            const read = READ_OPS.has(operation);
+            const hideCancelled = model === "OutgoingLine" && read && !mentionsCancelled(a.where);
+            const filter: Record<string, unknown> = hideCancelled ? { businessId, cancelled: false } : { businessId };
+            if (model === "OutgoingLine" && read && !mentionsJobWork(a.where)) filter.jobWork = false;
+            if (model === "IncomingLine" && read && !mentionsJobWorkReturn(a.where)) filter.jobWorkOutgoingId = null;
+            a.where = { AND: [a.where ?? {}, { [parent]: filter }] };
           }
           return query(a);
         },

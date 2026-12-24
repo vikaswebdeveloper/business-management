@@ -31,6 +31,10 @@ async function main() {
         const here = { businessId: b.id };
         // entries first (their lines go with them), then the lists they point to; logins are kept
         await tx.auditLog.deleteMany({ where: here });
+        await tx.journal.deleteMany({ where: here });
+        await tx.ledgerAccount.deleteMany({ where: here });
+        await tx.gstFiling.deleteMany({ where: here });
+        await tx.order.deleteMany({ where: here }); // its lines go with it
         await tx.stockAdjustment.deleteMany({ where: here });
         await tx.returnDoc.deleteMany({ where: here });
         await tx.staffPayment.deleteMany({ where: here });
@@ -40,9 +44,11 @@ async function main() {
         await tx.incoming.deleteMany({ where: here });
         await tx.staff.deleteMany({ where: here });
         await tx.party.deleteMany({ where: here });
+        await tx.itemRate.deleteMany({ where: { item: here } });
         await tx.item.deleteMany({ where: here });
         await tx.option.deleteMany({ where: here });
         await tx.setting.deleteMany({ where: here });
+        await tx.branch.deleteMany({ where: here });
       },
       { timeout: 120_000 },
     );

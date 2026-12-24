@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { docBase, expenseTax, nextSeq } from "@/lib/gst-server";
-import { docContext, partyStateCode } from "@/lib/gst-doc";
+import { docContext, gtaDefaultReverseCharge, gtaModeOf, lineTaxInput, lutAllowed, partyStateCode } from "@/lib/gst-doc";
 import { taxBill } from "@/lib/gst";
 
 describe("document numbers", () => {
@@ -43,5 +43,47 @@ describe("which tax applies", () => {
   it("tax inside an expense bill", () => {
     expect(expenseTax(1180, 18, false)).toEqual({ taxable: "1000.00", cgst: "90.00", sgst: "90.00", igst: "0.00" });
     expect(expenseTax(1180, 18, true).igst).toBe("180.00");
+  });
+});
+
+describe("imports, LUT and GTA", () => {
+  const biz = { scheme: "REGULAR" as const, state: "24" };
+  const overseas = { gstType: "OVERSEAS", stateCode: "96" };
+  it("an import is taxed as IGST, paid at customs: the supplier is owed the taxable value", () => {
+    const ctx = docContext({ side: "purchase", business: biz, party: overseas, placeOfSupply: null });
+    expect(ctx.reverseCharge).toBe(true);
+    const b = taxBill([{ quantity: 1, rate: 1000, gstRate: 18 }], ctx);
+    expect(b).toMatchObject({ igst: 180, cgst: 0, interState: true, payable: 1000 });
+  });
+  it("LUT only applies to exports and SEZ supplies", () => {
+    expect(lutAllowed(overseas)).toBe(true);
+    expect(lutAllowed({ gstType: "SEZ" })).toBe(true);
+    expect(lutAllowed({ gstType: "REGULAR" })).toBe(false);
+  });
+  it("GTA freight: 5% under reverse charge or 12% forward charge, goods keep their own rate", () => {
+    const freight = { gstRate: 18, cessRate: 1, isService: true };
+    const goods = { gstRate: 18, isService: false };
+    expect(lineTaxInput({ quantity: 1, rate: 1000 }, freight, "RCM").gstRate).toBe(5);
+    expect(lineTaxInput({ quantity: 1, rate: 1000 }, freight, "RCM").cessRate).toBe(0);
+    expect(lineTaxInput({ quantity: 1, rate: 1000 }, freight, "FCM12").gstRate).toBe(12);
+    expect(lineTaxInput({ quantity: 1, rate: 1000 }, freight, "OFF").gstRate).toBe(18);
+    expect(lineTaxInput({ quantity: 1, rate: 1000 }, freight, null).gstRate).toBe(18);
+    expect(lineTaxInput({ quantity: 1, rate: 1000 }, goods, "RCM").gstRate).toBe(18);
+    expect(gtaModeOf(undefined)).toBe("RCM");
+    expect(gtaModeOf("FCM12")).toBe("FCM12");
+  });
+  it("GTA reverse charge starts ticked for registered clients only", () => {
+    expect(gtaDefaultReverseCharge("RCM", { gstType: "REGULAR" })).toBe(true);
+    expect(gtaDefaultReverseCharge("RCM", { gstType: "CONSUMER" })).toBe(false);
+    expect(gtaDefaultReverseCharge("FCM12", { gstType: "REGULAR" })).toBe(false);
+  });
+  it("a GTA sale under reverse charge bills the taxable value", () => {
+    const ctx = docContext({ side: "sale", business: biz, party: { gstType: "REGULAR", stateCode: "24" }, placeOfSupply: null, reverseCharge: true });
+    const b = taxBill([lineTaxInput({ quantity: 1, rate: 10000 }, { gstRate: 18, isService: true }, "RCM")], ctx);
+    expect(b).toMatchObject({ cgst: 250, sgst: 250, payable: 10000 });
+  });
+  it("the line discount is part of the tax input, kept between 0 and 100", () => {
+    expect(lineTaxInput({ quantity: 2, rate: 50, discountPct: "12.5" }, { gstRate: 5 }).discountPct).toBe(12.5);
+    expect(lineTaxInput({ quantity: 2, rate: 50, discountPct: 150 }, { gstRate: 5 }).discountPct).toBe(100);
   });
 });

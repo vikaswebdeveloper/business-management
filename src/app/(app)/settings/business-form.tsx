@@ -15,7 +15,7 @@ export function BusinessForm({
   trips,
 }: {
   trips: boolean;
-  values: { businessName: string; address: string; phone: string; email: string; invoiceFooter: string; whatsappTemplate: string } & BusinessGstValues;
+  values: { businessName: string; address: string; phone: string; email: string; invoiceFooter: string; whatsappTemplate: string; lutNumber?: string; lutValidUpto?: string } & BusinessGstValues;
 }) {
   const [saved, setSaved] = useState(false);
   const { onSubmit, pending, error, setError } = useFormAction(saveBusinessSettings, () => {
@@ -50,6 +50,14 @@ export function BusinessForm({
           <p className="text-xs text-muted-foreground">Used on tax invoices and for working out CGST, SGST and IGST.</p>
         </div>
         <BusinessGstFields values={values} />
+        <div className="grid gap-4 sm:grid-cols-2" data-lut-settings>
+          <Field label="LUT number (ARN)" htmlFor="b-lutNumber" hint="Letter of undertaking for exports and SEZ sales without IGST. Printed on those invoices.">
+            <Input id="b-lutNumber" name="lutNumber" defaultValue={values.lutNumber ?? ""} maxLength={20} className="font-mono uppercase" />
+          </Field>
+          <Field label="LUT valid up to" htmlFor="b-lutValidUpto" hint="A LUT is filed for each financial year (usually till 31 March).">
+            <Input id="b-lutValidUpto" name="lutValidUpto" type="date" defaultValue={values.lutValidUpto ?? ""} />
+          </Field>
+        </div>
       </section>
       <Field label="Footer / terms on invoices" full htmlFor="b-invoiceFooter">
         <Textarea id="b-invoiceFooter" name="invoiceFooter" rows={2} defaultValue={values.invoiceFooter} />

@@ -131,7 +131,10 @@ describe("input validation", () => {
   });
   it("checks item lines", () => {
     const ok = parseLines(form([["line_itemId", "3"], ["line_quantity", "10"], ["line_rate", "42.10"]]));
-    expect(ok).toEqual([{ itemId: 3, quantity: "10", rate: "42.10", amount: "421.00" }]);
+    expect(ok).toEqual([{ itemId: 3, quantity: "10", rate: "42.10", amount: "421.00", discountPct: "0" }]);
+    const disc = parseLines(form([["line_itemId", "3"], ["line_quantity", "10"], ["line_rate", "100"], ["line_discount", "12.5"]]));
+    expect(disc[0]).toMatchObject({ discountPct: "12.5", amount: "875.00" });
+    expect(() => parseLines(form([["line_itemId", "3"], ["line_quantity", "1"], ["line_rate", "5"], ["line_discount", "101"]]))).toThrow("discount must be between 0 and 100%");
     expect(() => parseLines(form([]))).toThrow("Add at least one item");
     expect(() => parseLines(form([["line_itemId", "3"], ["line_quantity", "0"], ["line_rate", "5"]]))).toThrow("Row 1: quantity must be more than 0");
     expect(() => parseLines(form([["line_itemId", ""], ["line_quantity", "1"], ["line_rate", "5"]]))).toThrow("Row 1: choose an item");

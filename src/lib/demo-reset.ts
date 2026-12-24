@@ -23,6 +23,10 @@ export async function resetDemo(raw: PrismaClient): Promise<{ businessId: number
       const inDemo = { businessId: { in: ids } };
       // entries first (their lines go with them), then the lists they point to, then the extra logins
       await tx.auditLog.deleteMany({ where: { OR: [inDemo, { userId: { in: [demo.id, ...visitors] } }] } });
+      await tx.journal.deleteMany({ where: inDemo });
+      await tx.ledgerAccount.deleteMany({ where: inDemo });
+      await tx.gstFiling.deleteMany({ where: inDemo });
+      await tx.order.deleteMany({ where: inDemo }); // quotations and purchase orders, with their lines
       await tx.stockAdjustment.deleteMany({ where: inDemo });
       await tx.returnDoc.deleteMany({ where: inDemo });
       await tx.staffPayment.deleteMany({ where: inDemo });
@@ -32,9 +36,11 @@ export async function resetDemo(raw: PrismaClient): Promise<{ businessId: number
       await tx.incoming.deleteMany({ where: inDemo });
       await tx.staff.deleteMany({ where: inDemo });
       await tx.party.deleteMany({ where: inDemo });
+      await tx.itemRate.deleteMany({ where: { item: inDemo } });
       await tx.item.deleteMany({ where: inDemo });
       await tx.option.deleteMany({ where: inDemo });
       await tx.setting.deleteMany({ where: inDemo });
+      await tx.branch.deleteMany({ where: inDemo });
       await tx.user.deleteMany({ where: { id: { in: visitors } } });
       await tx.session.updateMany({ where: { userId: demo.id }, data: { businessId: null } });
 

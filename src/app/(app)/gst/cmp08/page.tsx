@@ -5,7 +5,7 @@ import { Loading } from "@/components/layout/loading";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { cmp08, makePeriod, quarterOfMonth } from "@/lib/gst-math";
 import { loadGst } from "@/lib/gst-reports";
-import { Downloads, GstTabs, Num, Period, compositionRate, gstPage, type SP } from "../_parts/common";
+import { Downloads, GstTabs, Num, Period, compositionRate, gstPage, type SP, sgstName } from "../_parts/common";
 import { RatePicker } from "../_parts/rate-picker";
 
 export const metadata: Metadata = { title: "CMP-08" };
@@ -42,7 +42,7 @@ async function Content({ searchParams }: { searchParams: Promise<SP> }) {
                 <TableHead className="text-right">Value</TableHead>
                 <TableHead className="text-right">IGST</TableHead>
                 <TableHead className="text-right">CGST</TableHead>
-                <TableHead className="text-right">SGST</TableHead>
+                <TableHead className="text-right">{sgstName()}</TableHead>
                 <TableHead className="text-right">Cess</TableHead>
               </TableRow>
             </TableHeader>

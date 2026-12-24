@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import { FileUp } from "lucide-react";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { parse2b, reconcile, type BookInvoice, type RecoRow, type TwoBInvoice } from "@/lib/gst-math";
+import { parse2a } from "@/lib/gst-2a";
 import { money2 } from "@/lib/money";
 import { cn } from "@/lib/utils";
 
@@ -20,7 +21,7 @@ const d = (x: Date | null | undefined) => (x ? new Date(x).toISOString().slice(0
 const tax = (x?: { iamt: number; camt: number; samt: number; csamt: number }) => (x ? x.iamt + x.camt + x.samt + x.csamt : 0);
 
 /** Reads the GSTR-2B file in the browser (it is never uploaded or stored) and matches it with the purchases. */
-export function ReconcileView({ books }: { books: (Omit<BookInvoice, "date"> & { date: string })[] }) {
+export function ReconcileView({ books, kind = "2B" }: { books: (Omit<BookInvoice, "date"> & { date: string })[]; kind?: "2B" | "2A" }) {
   const [twoB, setTwoB] = useState<{ invoices: TwoBInvoice[]; gstin: string; period: string } | null>(null);
   const [error, setError] = useState("");
   const [filter, setFilter] = useState<RecoRow["status"] | "ALL">("ALL");
@@ -38,11 +39,11 @@ export function ReconcileView({ books }: { books: (Omit<BookInvoice, "date"> & {
     if (!f) return;
     if (f.size > MAX_BYTES) return setError("The file is larger than 10 MB. Download the 2B for one month at a time.");
     try {
-      const parsed = parse2b(JSON.parse(await f.text()));
-      if (!parsed.invoices.length) return setError("No B2B invoices were found in this file. Choose the GSTR-2B JSON downloaded from the GST portal.");
+      const parsed = (kind === "2A" ? parse2a : parse2b)(JSON.parse(await f.text()));
+      if (!parsed.invoices.length) return setError(`No B2B invoices were found in this file. Choose the GSTR-${kind} JSON downloaded from the GST portal.`);
       setTwoB(parsed);
     } catch {
-      setError("This file could not be read. Choose the GSTR-2B JSON file downloaded from the GST portal.");
+      setError(`This file could not be read. Choose the GSTR-${kind} JSON file downloaded from the GST portal.`);
     }
   }
 
@@ -52,8 +53,8 @@ export function ReconcileView({ books }: { books: (Omit<BookInvoice, "date"> & {
     <div className="grid gap-4" data-reconcile>
       <label className="flex cursor-pointer flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed bg-muted/30 p-6 text-center hover:bg-muted/60">
         <FileUp className="size-6 text-primary" />
-        <span className="text-sm font-medium">Choose the GSTR-2B JSON file</span>
-        <span className="text-xs text-muted-foreground">GST portal: Returns, GSTR-2B, Download JSON. The file stays on this device.</span>
+        <span className="text-sm font-medium">Choose the GSTR-{kind} JSON file</span>
+        <span className="text-xs text-muted-foreground">GST portal: Returns, GSTR-{kind}, Download JSON. The file stays on this device.</span>
         <input type="file" accept=".json,application/json" className="sr-only" data-2b-file onChange={(e) => onFile(e.target.files?.[0])} />
       </label>
       {error && (
@@ -64,7 +65,7 @@ export function ReconcileView({ books }: { books: (Omit<BookInvoice, "date"> & {
       {twoB && (
         <>
           <p className="text-sm text-muted-foreground">
-            GSTR-2B {twoB.period ? `for ${twoB.period.slice(0, 2)}/${twoB.period.slice(2)}` : ""} {twoB.gstin ? `of ${twoB.gstin}` : ""}: {twoB.invoices.length} invoices. Books: {books.length} purchases from registered suppliers.
+            GSTR-{kind} {twoB.period ? `for ${twoB.period.slice(0, 2)}/${twoB.period.slice(2)}` : ""} {twoB.gstin ? `of ${twoB.gstin}` : ""}: {twoB.invoices.length} invoices. Books: {books.length} purchases from registered suppliers.
           </p>
           <div className="flex flex-wrap gap-2" data-reco-counts>
             {(["ALL", "MISMATCH", "ONLY_2B", "ONLY_BOOKS", "MATCHED"] as const).map((k) => (

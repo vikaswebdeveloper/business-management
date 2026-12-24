@@ -206,3 +206,98 @@ describe("documents issued (table 13) with cancelled invoices", () => {
     });
   });
 });
+
+describe("exports and SEZ under LUT", () => {
+  const lutLine = (txval: number) => line(txval, 18, true, { iamt: 0 });
+  const expLut = doc({ id: 11, no: "INV/26-27/0011", partyType: "OVERSEAS", pos: "96", lut: true, lines: [lutLine(10000)] });
+  const expPaid = doc({ id: 12, no: "INV/26-27/0012", partyType: "OVERSEAS", pos: "96", lines: [line(5000, 18, true)] });
+  const sezLut = doc({ id: 13, no: "INV/26-27/0013", partyType: "SEZ", gstin: "27AAPFU0939F1ZV", pos: "27", lut: true, lines: [lutLine(2000)] });
+
+  it("splits exports into with and without payment, and marks SEZ invoices", async () => {
+    const { withoutPayment } = await import("@/lib/gst-math");
+    expect(withoutPayment(expLut)).toBe(true);
+    expect(withoutPayment(expPaid)).toBe(false);
+    const g = buildGstr1([expLut, expPaid, sezLut], [], SELLER);
+    const json = gstr1Json(g, "24AAPFU0939F1ZX", "112026");
+    expect(json.exp.map((e) => [e.exp_typ, e.inv.map((i) => i.inum)])).toEqual([
+      ["WPAY", ["INV/26-27/0012"]],
+      ["WOPAY", ["INV/26-27/0011"]],
+    ]);
+    expect(json.b2b[0].inv[0].inv_typ).toBe("SEWOP");
+    // zero rated lines are never reported as nil rated
+    expect(g.nil).toEqual([]);
+  });
+
+  it("puts LUT supplies in GSTR-3B 3.1 (b) with no tax", () => {
+    const r = buildGstr3b({ sales: [expLut, sezLut], creditNotes: [], purchases: [], debitNotes: [], expenses: [] }, SELLER);
+    expect(r.b.txval).toBe(12000);
+    expect(r.b.iamt).toBe(0);
+    expect(r.a).toEqual(ZERO);
+  });
+
+  it("a credit note on an export under LUT is EXPWOP", () => {
+    const note = doc({ id: 14, kind: "CREDIT_NOTE", no: "CN/26-27/0001", partyType: "OVERSEAS", pos: "96", lut: true, lines: [lutLine(1000)] });
+    const g = buildGstr1([], [note], SELLER);
+    expect(g.cdnur[0].typ).toBe("EXPWOP");
+  });
+});
+
+describe("UTGST, HSN, e-way bills and imports", () => {
+  it("names the state tax UTGST in union territories without a legislature", async () => {
+    const { sgstLabel, isUtgstState } = await import("@/lib/gst-math");
+    expect(sgstLabel("04")).toBe("UTGST"); // Chandigarh
+    expect(sgstLabel("38")).toBe("UTGST"); // Ladakh
+    expect(sgstLabel("07")).toBe("SGST"); // Delhi has a legislature
+    expect(sgstLabel("01")).toBe("SGST"); // Jammu and Kashmir
+    expect(isUtgstState(null)).toBe(false);
+  });
+
+  it("reports services with UQC NA and no quantity, with the HSN description", () => {
+    const svc = line(1000, 18, false, { hsn: "996511", uqc: "OTH", isService: true, qty: 3, hsnDesc: "Road transport of goods" });
+    const g = buildGstr1([doc({ lines: [svc, line(500, 18, false)] })], [], SELLER);
+    const row = g.hsnB2c.find((h) => h.hsn === "996511")!;
+    expect(row).toMatchObject({ uqc: "NA", qty: 0, desc: "Road transport of goods", txval: 1000 });
+    expect(g.hsnB2c.find((h) => h.hsn === "8539")).toMatchObject({ uqc: "PCS", qty: 10, desc: "LED Bulb" });
+  });
+
+  it("asks for 6 digit HSN codes above Rs 5 crore turnover", async () => {
+    const { hsnDigitsRequired } = await import("@/lib/gst-math");
+    expect(hsnDigitsRequired(4_99_00_000)).toBe(4);
+    expect(hsnDigitsRequired(5_00_00_001)).toBe(6);
+  });
+
+  it("flags goods over Rs 50,000 without an e-way bill, never services", async () => {
+    const { needsEwayBill } = await import("@/lib/gst-math");
+    expect(needsEwayBill({ total: 50001, lines: [{ isService: false }] })).toBe(true);
+    expect(needsEwayBill({ total: 50000, lines: [{ isService: false }] })).toBe(false);
+    expect(needsEwayBill({ total: 90000, ewayBillNo: "331000123456", lines: [{ isService: false }] })).toBe(false);
+    expect(needsEwayBill({ total: 90000, lines: [{ isService: true }] })).toBe(false);
+  });
+
+  it("claims import of goods in 4 (A)(1) and import of services under reverse charge in 4 (A)(2)", () => {
+    const goods = doc({ id: 21, kind: "PURCHASE", partyType: "OVERSEAS", pos: SELLER, boeNo: "1234567", lines: [line(10000, 18, true)] });
+    const services = doc({ id: 22, kind: "PURCHASE", partyType: "OVERSEAS", pos: SELLER, lines: [line(2000, 18, true, { isService: true, hsn: "998313" })] });
+    const r = buildGstr3b({ sales: [], creditNotes: [], purchases: [goods, services], debitNotes: [], expenses: [] }, SELLER);
+    expect(r.itcImport.iamt).toBe(1800);
+    expect(r.itcImportServices.iamt).toBe(360);
+    expect(r.d.iamt).toBe(360);
+    const json = gstr3bJson(r, "24AAPFU0939F1ZX", "112026");
+    expect(json.itc_elg.itc_avl.find((x) => x.ty === "IMPS")!.iamt).toBe(360);
+    expect(json.itc_elg.itc_net.iamt).toBe(2160);
+  });
+
+  it("puts the discount in the e-invoice line", async () => {
+    const { einvoiceJson } = await import("@/lib/gst-math");
+    const d = doc({ gstin: "27AAPFU0939F1ZV", partyType: "REGULAR", pos: "27", lines: [line(900, 18, true, { discountPct: 10, qty: 10 })] });
+    const seller = { gstin: "24AAPFU0939F1ZX", legalName: "Seller", tradeName: "Seller", address: "Ring Road", city: "Surat", pincode: "395003", state: "24", phone: "", email: "" };
+    const item = einvoiceJson(d, seller, { address: "MG Road", city: "Pune", pincode: "411001" }).ItemList[0];
+    expect(item).toMatchObject({ TotAmt: 1000, Discount: 100, AssAmt: 900, UnitPrice: 100 });
+  });
+
+  it("has the GST reason codes for notes", async () => {
+    const { NOTE_REASONS, noteReasonLabel } = await import("@/lib/gst-math");
+    expect(NOTE_REASONS.map((r) => r.value)).toEqual(["01", "02", "03", "04", "05", "06", "07"]);
+    expect(noteReasonLabel("02")).toBe("02 Post sale discount");
+    expect(noteReasonLabel("99")).toBeNull();
+  });
+});

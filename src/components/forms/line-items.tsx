@@ -1,13 +1,13 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Plus, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { FancySelect } from "@/components/forms/fancy-select";
-import { lineAmount, money2, sumAmounts } from "@/lib/money";
-import { taxBill, type GstScheme, type Taxability } from "@/lib/gst";
-import { docContext, type DocParty, type DocSide } from "@/lib/gst-doc";
+import { money2, sumAmounts } from "@/lib/money";
+import { discountedAmount, taxBill, type GstScheme } from "@/lib/gst";
+import { docContext, lineTaxInput, type DocParty, type DocSide, type GtaMode } from "@/lib/gst-doc";
 import { QuickAddItem, useQuickAddAllowed } from "@/components/forms/quick-add";
 
 export type LineItemOption = {
@@ -23,6 +23,9 @@ export type LineItemOption = {
   cessRate?: number;
   taxability?: string;
   rateIncludesTax?: boolean;
+  cessPerUnit?: number;
+  /** a service (SAC): no stock; on a transport business freight follows the GTA mode */
+  isService?: boolean;
 };
 
 /** What the live tax summary needs. The server works the same figures out again when saving. */
@@ -32,10 +35,16 @@ export type LineTax = {
   party: DocParty | null;
   placeOfSupply: string | null;
   reverseCharge?: boolean;
+  /** export or SEZ supply under LUT: no tax */
+  lut?: boolean;
+  /** GTA mode on sales of a transport business, null otherwise */
+  gta?: GtaMode | null;
 };
-export type LineInit = { itemId: number | string; quantity: string; rate: string };
+export type LineInit = { itemId: number | string; quantity: string; rate: string; discountPct?: string };
 
-type Row = { key: number; itemId: string; quantity: string; rate: string };
+type Row = { key: number; itemId: string; quantity: string; rate: string; discount: string };
+
+const noZero = (v: string | undefined) => (!v || Number(v) === 0 ? "" : String(Number(v)));
 
 export function LineItems({
   items: listedItems,
@@ -46,6 +55,7 @@ export function LineItems({
   withFreight = false,
   defaultFreight = "",
   tax,
+  onServicesOnly,
 }: {
   items: LineItemOption[];
   initial?: LineInit[];
@@ -58,11 +68,13 @@ export function LineItems({
   defaultFreight?: string;
   /** show HSN, GST % and the tax on the bill */
   tax?: LineTax;
+  /** told whether every filled line is a service (GTA reverse charge only applies to the transport service) */
+  onServicesOnly?: (servicesOnly: boolean) => void;
 }) {
   const [rows, setRows] = useState<Row[]>(() =>
     initial && initial.length
-      ? initial.map((r, i) => ({ key: i, itemId: String(r.itemId), quantity: r.quantity, rate: r.rate }))
-      : [{ key: 0, itemId: "", quantity: "", rate: "" }],
+      ? initial.map((r, i) => ({ key: i, itemId: String(r.itemId), quantity: r.quantity, rate: r.rate, discount: noZero(r.discountPct) }))
+      : [{ key: 0, itemId: "", quantity: "", rate: "", discount: "" }],
   );
   const seq = useRef(Math.max(1, initial?.length ?? 0));
   const [freight, setFreight] = useState(defaultFreight);
@@ -71,9 +83,11 @@ export function LineItems({
   const [addedItems, setAddedItems] = useState<LineItemOption[]>([]);
   const [addingFor, setAddingFor] = useState<number | null>(null);
   const items = addedItems.length ? [...listedItems, ...addedItems] : listedItems;
+  // owners may give a discount on a line (staff sell at the price list); a saved discount always shows
+  const withDiscount = canAdd || rows.some((r) => r.discount !== "");
 
   const unitOf = (id: string) => items.find((i) => String(i.id) === id)?.unit ?? "";
-  const amounts = rows.map((r) => (r.itemId && r.quantity && r.rate !== "" ? lineAmount(r.quantity, r.rate) : "0.00"));
+  const amounts = rows.map((r) => (r.itemId && r.quantity && r.rate !== "" ? discountedAmount(Number(r.quantity), Number(r.rate), Number(r.discount || 0)).toFixed(2) : "0.00"));
   const itemsTotal = sumAmounts(amounts);
   const freightNum = withFreight ? Number(freight) || 0 : 0;
   const total = sumAmounts([itemsTotal, String(freightNum)]);
@@ -81,26 +95,20 @@ export function LineItems({
   const itemOf = (id: string) => items.find((i) => String(i.id) === id);
   const ctx = tax ? docContext({ side: tax.side, business: tax.business, party: tax.party, placeOfSupply: tax.placeOfSupply, reverseCharge: tax.reverseCharge }) : null;
   const filled = rows.filter((r) => r.itemId && r.quantity && r.rate !== "");
+  const servicesOnly = rows.some((r) => r.itemId) && rows.every((r) => !r.itemId || !!itemOf(r.itemId)?.isService);
+  useEffect(() => onServicesOnly?.(servicesOnly), [servicesOnly, onServicesOnly]);
   const bill =
     tax && ctx
       ? taxBill(
-          filled.map((r) => {
-            const it = itemOf(r.itemId);
-            return {
-              quantity: Number(r.quantity),
-              rate: Number(r.rate),
-              gstRate: it?.gstRate ?? 0,
-              cessRate: it?.cessRate ?? 0,
-              rateIncludesTax: it?.rateIncludesTax ?? false,
-              taxability: (it?.taxability ?? "TAXABLE") as Taxability,
-            };
-          }),
-          { ...ctx, roundOff: tax.business.roundOff },
+          filled.map((r) => lineTaxInput({ quantity: r.quantity, rate: r.rate, discountPct: r.discount || 0 }, itemOf(r.itemId), tax.gta ?? null)),
+          { ...ctx, roundOff: tax.business.roundOff, lut: !!tax.lut },
         )
       : null;
   const showTax = !!bill && bill.chargesTax;
-  // under reverse charge the supplier is owed only the taxable value; the tax goes to the government
-  const owed = bill ? (tax?.reverseCharge && tax.side === "purchase" ? (tax.business.roundOff ? Math.round(bill.taxable) : bill.taxable) : bill.total) : 0;
+  // under reverse charge (and on imports) the party is owed only the taxable value; the tax goes to the government
+  const owed = bill ? bill.payable : 0;
+  const taxApart = !!ctx?.reverseCharge;
+  const lineRate = (it: LineItemOption | undefined) => lineTaxInput({ quantity: 1, rate: 0 }, it, tax?.gta ?? null);
 
   function update(key: number, patch: Partial<Row>) {
     setRows((rs) => rs.map((r) => (r.key === key ? { ...r, ...patch } : r)));
@@ -118,11 +126,15 @@ export function LineItems({
 
   function stockWarning(r: Row): string | null {
     const it = items.find((i) => String(i.id) === r.itemId);
-    if (!it || it.stock === undefined || !r.quantity) return null;
+    // services (freight, labour) have no stock
+    if (!it || it.isService || it.stock === undefined || !r.quantity) return null;
     return Number(r.quantity) > it.stock ? `Only ${Math.max(it.stock, 0)} ${it.unit} in stock. Add the purchase entry or a stock adjustment first.` : null;
   }
 
   const options = items.map((i) => ({ value: String(i.id), label: i.name }));
+  // full class names (Tailwind only sees whole strings): a discount column when discounts are allowed
+  const cols = withDiscount ? "sm:grid-cols-[minmax(0,1fr)_6.5rem_6.5rem_5rem_7rem_2rem]" : "sm:grid-cols-[minmax(0,1fr)_7.5rem_7.5rem_7rem_2rem]";
+  const fullRow = withDiscount ? "sm:col-span-6" : "sm:col-span-5";
 
   return (
     <div className="grid gap-3 sm:col-span-2">
@@ -134,10 +146,11 @@ export function LineItems({
           {rows.length} {rows.length === 1 ? "row" : "rows"}
         </span>
       </div>
-      <div className="hidden grid-cols-[minmax(0,1fr)_7.5rem_7.5rem_7rem_2rem] gap-2 px-1 text-xs text-muted-foreground sm:grid">
+      <div className={`hidden gap-2 px-1 text-xs text-muted-foreground sm:grid ${cols}`}>
         <span>Item</span>
         <span>Quantity</span>
         <span>Rate (₹)</span>
+        {withDiscount && <span>Disc. %</span>}
         <span className="text-right">Amount</span>
         <span />
       </div>
@@ -146,7 +159,7 @@ export function LineItems({
           <div
             key={r.key}
             data-line-row
-            className="grid grid-cols-2 gap-2 rounded-xl border bg-muted/30 p-2.5 sm:grid-cols-[minmax(0,1fr)_7.5rem_7.5rem_7rem_2rem] sm:items-center sm:rounded-none sm:border-0 sm:bg-transparent sm:p-0"
+            className={`grid grid-cols-2 gap-2 rounded-xl border bg-muted/30 p-2.5 sm:items-center sm:rounded-none sm:border-0 sm:bg-transparent sm:p-0 ${cols}`}
           >
             <FancySelect
               name="line_itemId"
@@ -159,10 +172,12 @@ export function LineItems({
               addNew={canAdd ? { label: "+ Add new product", onSelect: () => setAddingFor(r.key) } : undefined}
             />
             {tax && r.itemId && (
-              <p data-line-gst className="col-span-2 -mt-1 text-[11px] text-muted-foreground sm:col-span-5 sm:order-last">
-                {itemOf(r.itemId)?.hsn ? `HSN ${itemOf(r.itemId)?.hsn}` : "No HSN code"}
-                {showTax ? ` · GST ${(itemOf(r.itemId)?.taxability ?? "TAXABLE") === "TAXABLE" ? `${itemOf(r.itemId)?.gstRate ?? 0}%` : (itemOf(r.itemId)?.taxability ?? "").toLowerCase().replace("_", "-")}` : ""}
+              <p data-line-gst className={`col-span-2 -mt-1 text-[11px] text-muted-foreground sm:order-last ${fullRow}`}>
+                {itemOf(r.itemId)?.hsn ? `${itemOf(r.itemId)?.isService ? "SAC" : "HSN"} ${itemOf(r.itemId)?.hsn}` : "No HSN code"}
+                {showTax ? ` · GST ${lineRate(itemOf(r.itemId)).taxability === "TAXABLE" ? `${lineRate(itemOf(r.itemId)).gstRate}%` : (lineRate(itemOf(r.itemId)).taxability ?? "").toLowerCase().replace("_", "-")}` : ""}
+                {showTax && (itemOf(r.itemId)?.cessPerUnit ?? 0) > 0 ? ` + cess ₹${itemOf(r.itemId)?.cessPerUnit}/${unitOf(r.itemId)}` : ""}
                 {showTax && itemOf(r.itemId)?.rateIncludesTax ? " (price includes GST)" : ""}
+                {showTax && tax?.lut ? " (zero-rated under LUT)" : ""}
               </p>
             )}
             <div className="relative">
@@ -199,8 +214,23 @@ export function LineItems({
               onChange={(e) => update(r.key, { rate: e.target.value })}
               className={lockRate ? "bg-muted/50 text-muted-foreground" : undefined}
             />
+            {withDiscount && (
+              <Input
+                name="line_discount"
+                type="number"
+                step="0.01"
+                min="0"
+                max="100"
+                inputMode="decimal"
+                placeholder="Disc %"
+                aria-label={`Discount ${idx + 1}`}
+                title="Discount in percent, taken off before tax"
+                value={r.discount}
+                onChange={(e) => update(r.key, { discount: e.target.value })}
+              />
+            )}
             {checkStock && stockWarning(r) && (
-              <p role="status" className="col-span-2 text-xs text-amber-600 sm:col-span-5 dark:text-amber-400">
+              <p role="status" className={`col-span-2 text-xs text-amber-600 dark:text-amber-400 ${fullRow}`}>
                 {stockWarning(r)}
               </p>
             )}
@@ -226,7 +256,7 @@ export function LineItems({
         <Button
           type="button"
           variant="outline"
-          onClick={() => setRows((rs) => [...rs, { key: seq.current++, itemId: "", quantity: "", rate: "" }])}
+          onClick={() => setRows((rs) => [...rs, { key: seq.current++, itemId: "", quantity: "", rate: "", discount: "" }])}
         >
           <Plus className="size-4" />
           Add item
@@ -261,13 +291,19 @@ export function LineItems({
                   <span className="tabular-nums">{money2(bill.cess)}</span>
                 </div>
               )}
-              {tax?.reverseCharge && tax.side === "purchase" && (
-                <p className="text-xs text-muted-foreground">Reverse charge: you pay this tax to the government.</p>
+              {taxApart && (
+                <p className="max-w-56 text-xs text-muted-foreground" data-tax-apart>
+                  {tax?.side === "sale"
+                    ? "Reverse charge: the client pays this tax to the government. The bill is for the taxable value."
+                    : tax?.party?.gstType === "OVERSEAS" && !tax.reverseCharge
+                      ? "Import: this IGST is paid at customs (bill of entry) and claimed as input tax credit."
+                      : "Reverse charge: you pay this tax to the government."}
+                </p>
               )}
-              {bill.roundOff !== 0 && !(tax?.reverseCharge && tax.side === "purchase") && (
+              {bill.payableRoundOff !== 0 && (
                 <div className="flex justify-between gap-6">
                   <span className="text-muted-foreground">Round off</span>
-                  <span className="tabular-nums">{money2(bill.roundOff)}</span>
+                  <span className="tabular-nums">{money2(bill.payableRoundOff)}</span>
                 </div>
               )}
             </>

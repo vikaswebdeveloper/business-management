@@ -57,7 +57,7 @@ async function sell(page: Page, client: RegExp | string, challan: string) {
   await page.goto("/outgoing");
   await page.getByRole("button", { name: "New entry" }).click();
   const dialog = page.getByRole("dialog");
-  await choose(page, dialog.getByLabel("Client", { exact: true }), client);
+  await choose(page, dialog.getByLabel(/^Client\*?$/), client);
   await choose(page, dialog.getByLabel("Item 1"), ITEM);
   await dialog.getByLabel("Quantity 1").fill("10");
   await expect(dialog.locator("[data-line-gst]").first()).toContainText("HSN 5208");
